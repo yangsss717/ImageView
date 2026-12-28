@@ -2344,6 +2344,80 @@ final class MainWindowControllerTests: XCTestCase {
         return nil
     }
 
+    func testMouseWheelVerticalNavigationIgnoresRightToLeftReadingDirectionAndStopsAtBoundaries() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let urls = ["a.png", "b.png", "c.png"].map { folder.appendingPathComponent($0) }
+        for url in urls {
+            try writeTestPNG(to: url)
+        }
+
+        let settings = AppSettings(defaults: makeIsolatedDefaults())
+        settings.readingDirection = .rightToLeft
+        let controller = MainWindowController(settings: settings)
+        controller.open(url: urls[1])
+        for _ in 0..<100 where controller.viewerNavigationURLsForTesting.count != 3 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(controller.viewerNavigationURLForTesting, urls[1].standardizedFileURL)
+
+        // Horizontal trackpad swipe still follows right-to-left reading direction.
+        controller.canvasForTesting.handleScroll(
+            deltaX: -80,
+            deltaY: 0,
+            at: .zero,
+            phase: .ended,
+            hasPreciseScrollingDeltas: true,
+            timestamp: 1.0
+        )
+        XCTAssertEqual(controller.viewerNavigationURLForTesting, urls[0].standardizedFileURL)
+
+        // Vertical mouse wheel always advances logically regardless of readingDirection.
+        controller.canvasForTesting.handleScroll(
+            deltaX: 0,
+            deltaY: -1,
+            at: .zero,
+            hasPreciseScrollingDeltas: false,
+            isDirectionInvertedFromDevice: false,
+            timestamp: 2.0
+        )
+        XCTAssertEqual(controller.viewerNavigationURLForTesting, urls[1].standardizedFileURL)
+
+        controller.canvasForTesting.handleScroll(
+            deltaX: 0,
+            deltaY: 1,
+            at: .zero,
+            hasPreciseScrollingDeltas: false,
+            isDirectionInvertedFromDevice: true,
+            timestamp: 2.2
+        )
+        XCTAssertEqual(controller.viewerNavigationURLForTesting, urls[2].standardizedFileURL)
+
+        // Stops at last image without wrapping around.
+        controller.canvasForTesting.handleScroll(
+            deltaX: 0,
+            deltaY: -1,
+            at: .zero,
+            hasPreciseScrollingDeltas: false,
+            isDirectionInvertedFromDevice: false,
+            timestamp: 2.4
+        )
+        XCTAssertEqual(controller.viewerNavigationURLForTesting, urls[2].standardizedFileURL)
+
+        // Physical wheel up moves logically to previous image.
+        controller.canvasForTesting.handleScroll(
+            deltaX: 0,
+            deltaY: 1,
+            at: .zero,
+            hasPreciseScrollingDeltas: false,
+            isDirectionInvertedFromDevice: false,
+            timestamp: 2.6
+        )
+        XCTAssertEqual(controller.viewerNavigationURLForTesting, urls[1].standardizedFileURL)
+    }
+
     private func writeTestPNG(to url: URL) throws {
         let representation = NSBitmapImageRep(
             bitmapDataPlanes: nil,

@@ -262,7 +262,7 @@
 "help.message" = "打开图片后，可通过“显示”菜单浏览和缩放，并通过“图像”菜单编辑或保存修改。";
 "help.searchPlaceholder" = "搜索快捷键和手势";
 "help.noResults" = "没有匹配的帮助内容";
-"help.content" = "打开图片 — Command-O\n浏览文件夹 — Shift-Command-O\n上一张 / 下一张 — ← / →\n适应窗口 / 上次倍率 — Space 或双击\n实际大小 100% — Command-0\n适应窗口 — Command-9\n缩放 — 触控板捏合或 Command/Option + 滚轮\n放大后平移 — 双指滚动或拖拽\n查看信息 — Option-Command-I\n显示胶片预览 — Option-Command-F\n裁剪 — Command-K\n撤销编辑 — Command-Z\n重做编辑 — Shift-Command-Z\n顺时针 / 逆时针旋转 — Command-] / Command-[\n在访达中显示 — Option-Command-R\n移到废纸篓 — Command-Delete";
+"help.content" = "打开图片 — Command-O\n浏览文件夹 — Shift-Command-O\n上一张 / 下一张 — ← / → 或鼠标滚轮\n适应窗口 / 上次倍率 — Space 或双击\n实际大小 100% — Command-0\n适应窗口 — Command-9\n缩放 — 触控板捏合或 Control + 滚轮\n放大后平移 — 双指滚动、滚轮或拖拽\n查看信息 — Option-Command-I\n显示胶片预览 — Option-Command-F\n裁剪 — Command-K\n撤销编辑 — Command-Z\n重做编辑 — Shift-Command-Z\n顺时针 / 逆时针旋转 — Command-] / Command-[\n在访达中显示 — Option-Command-R\n移到废纸篓 — Command-Delete";
 "common.ok" = "好";
 "editing.history.limitReached" = "最多保留 20 步编辑；请先保存或放弃编辑。";
 "editing.history.rebuildFailed" = "无法还原编辑历史";

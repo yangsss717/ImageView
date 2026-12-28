@@ -3,6 +3,12 @@ import ImageViewCore
 
 final class ImageCanvasView: NSView {
     static let trackpadNavigationThreshold: CGFloat = 80
+    static let smoothWheelNavigationThreshold: CGFloat = 40
+    static let discreteWheelNavigationCooldown: TimeInterval = 0.08
+    static let smoothWheelNavigationCooldown: TimeInterval = 0.15
+    static let smoothWheelResetInterval: TimeInterval = 0.25
+    static let discreteWheelZoomLineMultiplier: CGFloat = 12
+    static let discreteWheelPanLineMultiplier: CGFloat = 24
     static let minimumManualPixelScale: CGFloat = 0.1
     static let maximumManualPixelScale: CGFloat = 12
 
@@ -19,12 +25,17 @@ final class ImageCanvasView: NSView {
 
     var onNext: (() -> Void)?
     var onPrevious: (() -> Void)?
+    var onLogicalNext: (() -> Void)?
+    var onLogicalPrevious: (() -> Void)?
     var onTransformChanged: ((CGFloat) -> Void)?
     var contextMenuProvider: (() -> NSMenu?)?
     private var lastDragLocation: CGPoint?
     private var trackpadScrollAxis: TrackpadScrollAxis?
     private var accumulatedTrackpadDeltaX: CGFloat = 0
     private var didNavigateDuringTrackpadScroll = false
+    private var accumulatedSmoothWheelDeltaY: CGFloat = 0
+    private var lastSmoothWheelEventTimestamp: TimeInterval?
+    private var lastWheelNavigationTimestamp: TimeInterval?
     private var isApplyingDisplayMode = false
     private var lastManualPixelScale: CGFloat?
 
@@ -277,32 +288,96 @@ final class ImageCanvasView: NSView {
         phase: NSEvent.Phase = [],
         momentumPhase: NSEvent.Phase = [],
         hasPreciseScrollingDeltas: Bool = true,
-        isDirectionInvertedFromDevice _: Bool = false
+        isDirectionInvertedFromDevice: Bool = false,
+        timestamp: TimeInterval? = nil
     ) {
-        // AppKit has already applied the user's scrolling preference to deltaX/Y.
-        // Interpret the delivered values as native content movement, without
-        // compensating again for the input device's inversion flag.
+        let eventTimestamp = timestamp ?? ProcessInfo.processInfo.systemUptime
+        let physicalDeltaY = isDirectionInvertedFromDevice ? -deltaY : deltaY
+
+        if modifierFlags.contains(.control) {
+            resetTrackpadScrollState()
+            resetWheelNavigationState()
+            let minimumZoomDelta: CGFloat = hasPreciseScrollingDeltas ? 0.1 : 0.01
+            guard abs(physicalDeltaY) > minimumZoomDelta else { return }
+            let scaledDeltaY = hasPreciseScrollingDeltas
+                ? physicalDeltaY
+                : physicalDeltaY * Self.discreteWheelZoomLineMultiplier
+            let zoomDelta = max(0.7, min(1.3, 1.0 + (scaledDeltaY * 0.01)))
+            zoom(by: zoomDelta, around: point)
+            return
+        }
 
         if modifierFlags.contains(.option) || modifierFlags.contains(.command) {
             resetTrackpadScrollState()
-            guard abs(deltaY) > 0.1 else { return }
-            let zoomDelta = max(0.7, min(1.3, 1.0 - (deltaY * 0.01)))
-            zoom(by: zoomDelta, around: point)
+            resetWheelNavigationState()
             return
         }
 
         if scale > 1.01 {
             resetTrackpadScrollState()
-            pan(by: CGPoint(x: -deltaX, y: -deltaY))
+            resetWheelNavigationState()
+            let panScale: CGFloat = hasPreciseScrollingDeltas ? 1 : Self.discreteWheelPanLineMultiplier
+            pan(by: CGPoint(x: -deltaX * panScale, y: -deltaY * panScale))
             return
         }
 
         if !momentumPhase.isEmpty {
             resetTrackpadScrollState()
+            resetWheelNavigationState()
             return
         }
 
-        guard hasPreciseScrollingDeltas else { return }
+        if !hasPreciseScrollingDeltas {
+            resetTrackpadScrollState()
+            guard phase.isEmpty,
+                  abs(deltaY) > abs(deltaX),
+                  abs(physicalDeltaY) > 0.01 else {
+                resetWheelNavigationState()
+                return
+            }
+            if let lastNavigation = lastWheelNavigationTimestamp,
+               eventTimestamp >= lastNavigation,
+               eventTimestamp - lastNavigation < Self.discreteWheelNavigationCooldown {
+                return
+            }
+            lastWheelNavigationTimestamp = eventTimestamp
+            resetWheelNavigationState()
+            triggerLogicalWheelNavigation(physicalDeltaY: physicalDeltaY)
+            return
+        }
+
+        if phase.isEmpty,
+           trackpadScrollAxis == nil,
+           abs(deltaY) > abs(deltaX) {
+            guard abs(physicalDeltaY) > 0.1 else { return }
+            if let lastNavigation = lastWheelNavigationTimestamp,
+               eventTimestamp >= lastNavigation,
+               eventTimestamp - lastNavigation < Self.smoothWheelNavigationCooldown {
+                resetWheelNavigationState()
+                return
+            }
+            if let lastEvent = lastSmoothWheelEventTimestamp,
+               eventTimestamp - lastEvent > Self.smoothWheelResetInterval {
+                accumulatedSmoothWheelDeltaY = 0
+            }
+            if (accumulatedSmoothWheelDeltaY > 0 && physicalDeltaY < 0) ||
+               (accumulatedSmoothWheelDeltaY < 0 && physicalDeltaY > 0) {
+                accumulatedSmoothWheelDeltaY = 0
+            }
+            lastSmoothWheelEventTimestamp = eventTimestamp
+            accumulatedSmoothWheelDeltaY += physicalDeltaY
+            guard abs(accumulatedSmoothWheelDeltaY) >= Self.smoothWheelNavigationThreshold else {
+                return
+            }
+            let accumulatedDeltaY = accumulatedSmoothWheelDeltaY
+            lastWheelNavigationTimestamp = eventTimestamp
+            resetWheelNavigationState()
+            triggerLogicalWheelNavigation(physicalDeltaY: accumulatedDeltaY)
+            return
+        }
+
+        resetWheelNavigationState()
+
         if phase.contains(.began) {
             resetTrackpadScrollState()
         }
@@ -327,10 +402,23 @@ final class ImageCanvasView: NSView {
         accumulatedTrackpadDeltaX > 0 ? onPrevious?() : onNext?()
     }
 
+    private func triggerLogicalWheelNavigation(physicalDeltaY: CGFloat) {
+        if physicalDeltaY < 0 {
+            (onLogicalNext ?? onNext)?()
+        } else {
+            (onLogicalPrevious ?? onPrevious)?()
+        }
+    }
+
     private func resetTrackpadScrollState() {
         trackpadScrollAxis = nil
         accumulatedTrackpadDeltaX = 0
         didNavigateDuringTrackpadScroll = false
+    }
+
+    private func resetWheelNavigationState() {
+        accumulatedSmoothWheelDeltaY = 0
+        lastSmoothWheelEventTimestamp = nil
     }
 
     func beginMouseDrag(at point: CGPoint) {
@@ -381,7 +469,8 @@ final class ImageCanvasView: NSView {
             phase: event.phase,
             momentumPhase: event.momentumPhase,
             hasPreciseScrollingDeltas: event.hasPreciseScrollingDeltas,
-            isDirectionInvertedFromDevice: event.isDirectionInvertedFromDevice
+            isDirectionInvertedFromDevice: event.isDirectionInvertedFromDevice,
+            timestamp: event.timestamp
         )
     }
 

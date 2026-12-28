@@ -513,6 +513,8 @@ final class MainWindowController: NSWindowController {
 
         canvas.onNext = { [weak self] in self?.navigateToNextImage() }
         canvas.onPrevious = { [weak self] in self?.navigateToPreviousImage() }
+        canvas.onLogicalNext = { [weak self] in self?.navigateToLogicalNextImage() }
+        canvas.onLogicalPrevious = { [weak self] in self?.navigateToLogicalPreviousImage() }
         continuousReadingView.onFocusedItemChanged = { [weak self] itemID in
             guard let self else { return }
             self.continuousReadingFocusID = itemID
@@ -1658,6 +1660,7 @@ final class MainWindowController: NSWindowController {
     var isFolderBrowserVisibleForTesting: Bool { !folderBrowserView.isHidden }
     var folderBrowserIsOperatingForTesting: Bool { folderBrowserViewModel.isOperating }
     var isCanvasVisibleForTesting: Bool { !canvas.isHidden }
+    var canvasForTesting: ImageCanvasView { canvas }
     var isFullScreenChromeVisibleForTesting: Bool {
         !titleBarView.isHidden && !bottomBarView.isHidden
     }
@@ -1912,6 +1915,20 @@ final class MainWindowController: NSWindowController {
             } else {
                 self.viewModel.showNext()
             }
+        }
+    }
+
+    private func navigateToLogicalNextImage() {
+        cancelCrop(nil)
+        confirmUnsavedEditsIfNeeded(for: .navigating) { [weak self] in
+            self?.viewModel.showNext()
+        }
+    }
+
+    private func navigateToLogicalPreviousImage() {
+        cancelCrop(nil)
+        confirmUnsavedEditsIfNeeded(for: .navigating) { [weak self] in
+            self?.viewModel.showPrevious()
         }
     }
 

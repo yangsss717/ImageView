@@ -217,16 +217,48 @@ final class ImageCanvasViewTests: XCTestCase {
         XCTAssertEqual(canvas.offset.y, 12, accuracy: 0.001)
     }
 
-    func testSystemAdjustedPositiveScrollZoomsOutRegardlessOfDeviceInversion() {
-        for isInverted in [false, true] {
+    func testDiscreteWheelPansWithLineMultiplierWhenZoomed() {
+        let canvas = ImageCanvasView()
+        canvas.scale = 2.0
+
+        canvas.handleScroll(
+            deltaX: 0,
+            deltaY: -1,
+            at: CGPoint(x: 10, y: 10),
+            hasPreciseScrollingDeltas: false
+        )
+
+        XCTAssertEqual(canvas.offset.x, 0, accuracy: 0.001)
+        XCTAssertEqual(canvas.offset.y, ImageCanvasView.discreteWheelPanLineMultiplier, accuracy: 0.001)
+    }
+
+    func testControlScrollPhysicalUpZoomsInRegardlessOfDeviceInversion() {
+        for (isInverted, deliveredDeltaY) in [(false, CGFloat(10)), (true, CGFloat(-10))] {
             let canvas = ImageCanvasView()
             canvas.scale = 2
 
             canvas.handleScroll(
                 deltaX: 0,
-                deltaY: 10,
+                deltaY: deliveredDeltaY,
                 at: CGPoint(x: 40, y: 30),
-                modifierFlags: [.option],
+                modifierFlags: [.control],
+                isDirectionInvertedFromDevice: isInverted
+            )
+
+            XCTAssertGreaterThan(canvas.scale, 2)
+        }
+    }
+
+    func testControlScrollPhysicalDownZoomsOutRegardlessOfDeviceInversion() {
+        for (isInverted, deliveredDeltaY) in [(false, CGFloat(-10)), (true, CGFloat(10))] {
+            let canvas = ImageCanvasView()
+            canvas.scale = 2
+
+            canvas.handleScroll(
+                deltaX: 0,
+                deltaY: deliveredDeltaY,
+                at: CGPoint(x: 40, y: 30),
+                modifierFlags: [.control],
                 isDirectionInvertedFromDevice: isInverted
             )
 
@@ -234,21 +266,245 @@ final class ImageCanvasViewTests: XCTestCase {
         }
     }
 
-    func testSystemAdjustedNegativeScrollZoomsInRegardlessOfDeviceInversion() {
-        for isInverted in [false, true] {
+    func testControlDiscreteWheelZoomScalesLineDeltaToComfortableStep() {
+        let canvas = ImageCanvasView()
+        canvas.scale = 2
+
+        canvas.handleScroll(
+            deltaX: 0,
+            deltaY: 1,
+            at: CGPoint(x: 40, y: 30),
+            modifierFlags: [.control],
+            hasPreciseScrollingDeltas: false,
+            isDirectionInvertedFromDevice: false
+        )
+        XCTAssertEqual(canvas.scale, 2 * 1.12, accuracy: 0.001)
+
+        canvas.scale = 2
+        canvas.handleScroll(
+            deltaX: 0,
+            deltaY: 1,
+            at: CGPoint(x: 40, y: 30),
+            modifierFlags: [.control],
+            hasPreciseScrollingDeltas: false,
+            isDirectionInvertedFromDevice: true
+        )
+        XCTAssertEqual(canvas.scale, 2 * 0.88, accuracy: 0.001)
+    }
+
+    func testOptionAndCommandScrollNeitherZoomNorNavigate() {
+        for modifier in [NSEvent.ModifierFlags.option, NSEvent.ModifierFlags.command] {
             let canvas = ImageCanvasView()
-            canvas.scale = 2
+            var nextCount = 0
+            var previousCount = 0
+            canvas.onLogicalNext = { nextCount += 1 }
+            canvas.onLogicalPrevious = { previousCount += 1 }
 
             canvas.handleScroll(
                 deltaX: 0,
-                deltaY: -10,
+                deltaY: -1,
                 at: CGPoint(x: 40, y: 30),
-                modifierFlags: [.option],
-                isDirectionInvertedFromDevice: isInverted
+                modifierFlags: modifier,
+                hasPreciseScrollingDeltas: false,
+                timestamp: 1.0
+            )
+            canvas.handleScroll(
+                deltaX: 0,
+                deltaY: 10,
+                at: CGPoint(x: 40, y: 30),
+                modifierFlags: modifier,
+                hasPreciseScrollingDeltas: true,
+                timestamp: 2.0
             )
 
-            XCTAssertGreaterThan(canvas.scale, 2)
+            XCTAssertEqual(canvas.scale, 1.0, accuracy: 0.001)
+            XCTAssertEqual(nextCount, 0)
+            XCTAssertEqual(previousCount, 0)
         }
+    }
+
+    func testDiscreteWheelPhysicalDownNavigatesLogicalNextRegardlessOfDeviceInversion() {
+        for (isInverted, deliveredDeltaY) in [(false, CGFloat(-1)), (true, CGFloat(1))] {
+            let canvas = ImageCanvasView()
+            var logicalNextCount = 0
+            var logicalPreviousCount = 0
+            var horizontalNextCount = 0
+            canvas.onNext = { horizontalNextCount += 1 }
+            canvas.onLogicalNext = { logicalNextCount += 1 }
+            canvas.onLogicalPrevious = { logicalPreviousCount += 1 }
+
+            canvas.handleScroll(
+                deltaX: 0,
+                deltaY: deliveredDeltaY,
+                at: .zero,
+                hasPreciseScrollingDeltas: false,
+                isDirectionInvertedFromDevice: isInverted,
+                timestamp: 1.0
+            )
+
+            XCTAssertEqual(logicalNextCount, 1)
+            XCTAssertEqual(logicalPreviousCount, 0)
+            XCTAssertEqual(horizontalNextCount, 0)
+        }
+    }
+
+    func testDiscreteWheelPhysicalUpNavigatesLogicalPreviousRegardlessOfDeviceInversion() {
+        for (isInverted, deliveredDeltaY) in [(false, CGFloat(1)), (true, CGFloat(-1))] {
+            let canvas = ImageCanvasView()
+            var logicalNextCount = 0
+            var logicalPreviousCount = 0
+            canvas.onLogicalNext = { logicalNextCount += 1 }
+            canvas.onLogicalPrevious = { logicalPreviousCount += 1 }
+
+            canvas.handleScroll(
+                deltaX: 0,
+                deltaY: deliveredDeltaY,
+                at: .zero,
+                hasPreciseScrollingDeltas: false,
+                isDirectionInvertedFromDevice: isInverted,
+                timestamp: 1.0
+            )
+
+            XCTAssertEqual(logicalNextCount, 0)
+            XCTAssertEqual(logicalPreviousCount, 1)
+        }
+    }
+
+    func testDiscreteWheelCooldownSuppressesRapidFreeSpinTicks() {
+        let canvas = ImageCanvasView()
+        var logicalNextCount = 0
+        canvas.onLogicalNext = { logicalNextCount += 1 }
+
+        canvas.handleScroll(
+            deltaX: 0,
+            deltaY: -1,
+            at: .zero,
+            hasPreciseScrollingDeltas: false,
+            timestamp: 1.00
+        )
+        canvas.handleScroll(
+            deltaX: 0,
+            deltaY: -1,
+            at: .zero,
+            hasPreciseScrollingDeltas: false,
+            timestamp: 1.05
+        )
+        XCTAssertEqual(logicalNextCount, 1)
+
+        canvas.handleScroll(
+            deltaX: 0,
+            deltaY: -1,
+            at: .zero,
+            hasPreciseScrollingDeltas: false,
+            timestamp: 1.09
+        )
+        XCTAssertEqual(logicalNextCount, 2)
+    }
+
+    func testDiscreteWheelDoesNotNavigateWhenZoomed() {
+        let canvas = ImageCanvasView()
+        canvas.scale = 2.0
+        var logicalNextCount = 0
+        canvas.onLogicalNext = { logicalNextCount += 1 }
+
+        canvas.handleScroll(
+            deltaX: 0,
+            deltaY: -1,
+            at: .zero,
+            hasPreciseScrollingDeltas: false,
+            timestamp: 1.0
+        )
+
+        XCTAssertEqual(logicalNextCount, 0)
+        XCTAssertEqual(canvas.offset.y, ImageCanvasView.discreteWheelPanLineMultiplier, accuracy: 0.001)
+    }
+
+    func testSmoothWheelVerticalScrollNavigatesAfterThresholdAndRespectsCooldown() {
+        let canvas = ImageCanvasView()
+        var logicalNextCount = 0
+        canvas.onLogicalNext = { logicalNextCount += 1 }
+
+        canvas.handleScroll(deltaX: 0, deltaY: -20, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.00)
+        XCTAssertEqual(logicalNextCount, 0)
+
+        canvas.handleScroll(deltaX: 0, deltaY: -20, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.02)
+        XCTAssertEqual(logicalNextCount, 1)
+
+        canvas.handleScroll(deltaX: 0, deltaY: -60, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.08)
+        XCTAssertEqual(logicalNextCount, 1)
+
+        canvas.handleScroll(deltaX: 0, deltaY: -40, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.20)
+        XCTAssertEqual(logicalNextCount, 2)
+    }
+
+    func testSmoothWheelRespectsPhysicalDirectionWhenDeviceInverted() {
+        let canvas = ImageCanvasView()
+        var logicalNextCount = 0
+        var logicalPreviousCount = 0
+        canvas.onLogicalNext = { logicalNextCount += 1 }
+        canvas.onLogicalPrevious = { logicalPreviousCount += 1 }
+
+        canvas.handleScroll(
+            deltaX: 0,
+            deltaY: 40,
+            at: .zero,
+            hasPreciseScrollingDeltas: true,
+            isDirectionInvertedFromDevice: true,
+            timestamp: 1.0
+        )
+        XCTAssertEqual(logicalNextCount, 1)
+        XCTAssertEqual(logicalPreviousCount, 0)
+
+        canvas.handleScroll(
+            deltaX: 0,
+            deltaY: -40,
+            at: .zero,
+            hasPreciseScrollingDeltas: true,
+            isDirectionInvertedFromDevice: true,
+            timestamp: 1.2
+        )
+        XCTAssertEqual(logicalNextCount, 1)
+        XCTAssertEqual(logicalPreviousCount, 1)
+    }
+
+    func testSmoothWheelResetsAccumulatorAfterIdlePauseOrDirectionReversal() {
+        let canvas = ImageCanvasView()
+        var logicalNextCount = 0
+        var logicalPreviousCount = 0
+        canvas.onLogicalNext = { logicalNextCount += 1 }
+        canvas.onLogicalPrevious = { logicalPreviousCount += 1 }
+
+        canvas.handleScroll(deltaX: 0, deltaY: -25, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.00)
+        canvas.handleScroll(deltaX: 0, deltaY: -25, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.40)
+        XCTAssertEqual(logicalNextCount, 0)
+
+        canvas.handleScroll(deltaX: 0, deltaY: 25, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.42)
+        XCTAssertEqual(logicalPreviousCount, 0)
+
+        canvas.handleScroll(deltaX: 0, deltaY: 15, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.44)
+        XCTAssertEqual(logicalPreviousCount, 1)
+    }
+
+    func testTrackpadVerticalScrollWithPhasesDoesNotNavigate() {
+        let canvas = ImageCanvasView()
+        var nextCount = 0
+        var previousCount = 0
+        var logicalNextCount = 0
+        var logicalPreviousCount = 0
+        canvas.onNext = { nextCount += 1 }
+        canvas.onPrevious = { previousCount += 1 }
+        canvas.onLogicalNext = { logicalNextCount += 1 }
+        canvas.onLogicalPrevious = { logicalPreviousCount += 1 }
+
+        canvas.handleScroll(deltaX: 0, deltaY: -50, at: .zero, phase: .began, hasPreciseScrollingDeltas: true, timestamp: 1.00)
+        canvas.handleScroll(deltaX: 0, deltaY: -50, at: .zero, phase: .changed, hasPreciseScrollingDeltas: true, timestamp: 1.01)
+        canvas.handleScroll(deltaX: 0, deltaY: -50, at: .zero, phase: .ended, hasPreciseScrollingDeltas: true, timestamp: 1.02)
+        canvas.handleScroll(deltaX: 0, deltaY: -50, at: .zero, momentumPhase: .began, hasPreciseScrollingDeltas: true, timestamp: 1.03)
+
+        XCTAssertEqual(nextCount, 0)
+        XCTAssertEqual(previousCount, 0)
+        XCTAssertEqual(logicalNextCount, 0)
+        XCTAssertEqual(logicalPreviousCount, 0)
     }
 
     func testSystemAdjustedPositiveHorizontalScrollNavigatesPreviousOnceAfterThreshold() {
