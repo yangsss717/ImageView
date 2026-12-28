@@ -3,10 +3,10 @@ import ImageViewCore
 
 final class ImageCanvasView: NSView {
     static let trackpadNavigationThreshold: CGFloat = 80
-    static let smoothWheelNavigationThreshold: CGFloat = 40
+    static let smoothWheelNavigationThreshold: CGFloat = 8
     static let discreteWheelNavigationCooldown: TimeInterval = 0.08
-    static let smoothWheelNavigationCooldown: TimeInterval = 0.15
-    static let smoothWheelResetInterval: TimeInterval = 0.25
+    static let smoothWheelNavigationCooldown: TimeInterval = 0.18
+    static let smoothWheelResetInterval: TimeInterval = 0.35
     static let discreteWheelZoomLineMultiplier: CGFloat = 12
     static let discreteWheelPanLineMultiplier: CGFloat = 24
     static let minimumManualPixelScale: CGFloat = 0.1
@@ -297,11 +297,15 @@ final class ImageCanvasView: NSView {
         if modifierFlags.contains(.control) {
             resetTrackpadScrollState()
             resetWheelNavigationState()
-            let minimumZoomDelta: CGFloat = hasPreciseScrollingDeltas ? 0.1 : 0.01
+            let minimumZoomDelta: CGFloat = hasPreciseScrollingDeltas ? 0.1 : 0.0001
             guard abs(physicalDeltaY) > minimumZoomDelta else { return }
-            let scaledDeltaY = hasPreciseScrollingDeltas
-                ? physicalDeltaY
-                : physicalDeltaY * Self.discreteWheelZoomLineMultiplier
+            let scaledDeltaY: CGFloat
+            if hasPreciseScrollingDeltas {
+                scaledDeltaY = physicalDeltaY
+            } else {
+                let effectiveLines = copysign(max(abs(physicalDeltaY), 0.5), physicalDeltaY)
+                scaledDeltaY = effectiveLines * Self.discreteWheelZoomLineMultiplier
+            }
             let zoomDelta = max(0.7, min(1.3, 1.0 + (scaledDeltaY * 0.01)))
             zoom(by: zoomDelta, around: point)
             return
@@ -331,7 +335,7 @@ final class ImageCanvasView: NSView {
             resetTrackpadScrollState()
             guard phase.isEmpty,
                   abs(deltaY) > abs(deltaX),
-                  abs(physicalDeltaY) > 0.01 else {
+                  abs(physicalDeltaY) > 0.0001 else {
                 resetWheelNavigationState()
                 return
             }
@@ -349,7 +353,7 @@ final class ImageCanvasView: NSView {
         if phase.isEmpty,
            trackpadScrollAxis == nil,
            abs(deltaY) > abs(deltaX) {
-            guard abs(physicalDeltaY) > 0.1 else { return }
+            guard abs(physicalDeltaY) > 0.001 else { return }
             if let lastNavigation = lastWheelNavigationTimestamp,
                eventTimestamp >= lastNavigation,
                eventTimestamp - lastNavigation < Self.smoothWheelNavigationCooldown {
@@ -460,10 +464,31 @@ final class ImageCanvasView: NSView {
         endMouseDrag()
     }
 
+    static func resolvedWheelDelta(
+        scrollingDelta: CGFloat,
+        legacyDelta: CGFloat,
+        hasPreciseScrollingDeltas: Bool
+    ) -> CGFloat {
+        if !hasPreciseScrollingDeltas, scrollingDelta == 0 {
+            return legacyDelta
+        }
+        return scrollingDelta
+    }
+
     override func scrollWheel(with event: NSEvent) {
+        let deltaX = Self.resolvedWheelDelta(
+            scrollingDelta: event.scrollingDeltaX,
+            legacyDelta: event.deltaX,
+            hasPreciseScrollingDeltas: event.hasPreciseScrollingDeltas
+        )
+        let deltaY = Self.resolvedWheelDelta(
+            scrollingDelta: event.scrollingDeltaY,
+            legacyDelta: event.deltaY,
+            hasPreciseScrollingDeltas: event.hasPreciseScrollingDeltas
+        )
         handleScroll(
-            deltaX: event.scrollingDeltaX,
-            deltaY: event.scrollingDeltaY,
+            deltaX: deltaX,
+            deltaY: deltaY,
             at: convert(event.locationInWindow, from: nil),
             modifierFlags: event.modifierFlags,
             phase: event.phase,

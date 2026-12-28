@@ -419,21 +419,42 @@ final class ImageCanvasViewTests: XCTestCase {
         XCTAssertEqual(canvas.offset.y, ImageCanvasView.discreteWheelPanLineMultiplier, accuracy: 0.001)
     }
 
+    func testDiscreteWheelSlowNotchFallsBackToLegacyDeltaAndNavigates() {
+        let resolved = ImageCanvasView.resolvedWheelDelta(
+            scrollingDelta: 0,
+            legacyDelta: -0.1,
+            hasPreciseScrollingDeltas: false
+        )
+        XCTAssertEqual(resolved, -0.1, accuracy: 0.0001)
+
+        let canvas = ImageCanvasView()
+        var logicalNextCount = 0
+        canvas.onLogicalNext = { logicalNextCount += 1 }
+        canvas.handleScroll(
+            deltaX: 0,
+            deltaY: resolved,
+            at: .zero,
+            hasPreciseScrollingDeltas: false,
+            timestamp: 1.0
+        )
+        XCTAssertEqual(logicalNextCount, 1)
+    }
+
     func testSmoothWheelVerticalScrollNavigatesAfterThresholdAndRespectsCooldown() {
         let canvas = ImageCanvasView()
         var logicalNextCount = 0
         canvas.onLogicalNext = { logicalNextCount += 1 }
 
-        canvas.handleScroll(deltaX: 0, deltaY: -20, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.00)
+        canvas.handleScroll(deltaX: 0, deltaY: -4, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.00)
         XCTAssertEqual(logicalNextCount, 0)
 
-        canvas.handleScroll(deltaX: 0, deltaY: -20, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.02)
+        canvas.handleScroll(deltaX: 0, deltaY: -4, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.02)
         XCTAssertEqual(logicalNextCount, 1)
 
-        canvas.handleScroll(deltaX: 0, deltaY: -60, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.08)
+        canvas.handleScroll(deltaX: 0, deltaY: -20, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.10)
         XCTAssertEqual(logicalNextCount, 1)
 
-        canvas.handleScroll(deltaX: 0, deltaY: -40, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.20)
+        canvas.handleScroll(deltaX: 0, deltaY: -8, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.25)
         XCTAssertEqual(logicalNextCount, 2)
     }
 
@@ -446,7 +467,7 @@ final class ImageCanvasViewTests: XCTestCase {
 
         canvas.handleScroll(
             deltaX: 0,
-            deltaY: 40,
+            deltaY: 8,
             at: .zero,
             hasPreciseScrollingDeltas: true,
             isDirectionInvertedFromDevice: true,
@@ -457,11 +478,11 @@ final class ImageCanvasViewTests: XCTestCase {
 
         canvas.handleScroll(
             deltaX: 0,
-            deltaY: -40,
+            deltaY: -8,
             at: .zero,
             hasPreciseScrollingDeltas: true,
             isDirectionInvertedFromDevice: true,
-            timestamp: 1.2
+            timestamp: 1.25
         )
         XCTAssertEqual(logicalNextCount, 1)
         XCTAssertEqual(logicalPreviousCount, 1)
@@ -474,14 +495,14 @@ final class ImageCanvasViewTests: XCTestCase {
         canvas.onLogicalNext = { logicalNextCount += 1 }
         canvas.onLogicalPrevious = { logicalPreviousCount += 1 }
 
-        canvas.handleScroll(deltaX: 0, deltaY: -25, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.00)
-        canvas.handleScroll(deltaX: 0, deltaY: -25, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.40)
+        canvas.handleScroll(deltaX: 0, deltaY: -5, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.00)
+        canvas.handleScroll(deltaX: 0, deltaY: -5, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.45)
         XCTAssertEqual(logicalNextCount, 0)
 
-        canvas.handleScroll(deltaX: 0, deltaY: 25, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.42)
+        canvas.handleScroll(deltaX: 0, deltaY: 5, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.47)
         XCTAssertEqual(logicalPreviousCount, 0)
 
-        canvas.handleScroll(deltaX: 0, deltaY: 15, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.44)
+        canvas.handleScroll(deltaX: 0, deltaY: 3, at: .zero, hasPreciseScrollingDeltas: true, timestamp: 1.49)
         XCTAssertEqual(logicalPreviousCount, 1)
     }
 
