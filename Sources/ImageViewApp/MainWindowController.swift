@@ -28,6 +28,8 @@ final class MainWindowController: NSWindowController {
     static let externalFileCheckInterval: TimeInterval = 2
     static let titleBarHeight: CGFloat = 32
     static let bottomBarHeight: CGFloat = 28
+    static let chromeTopRevealHeight: CGFloat = 48
+    static let chromeBottomRevealHeight: CGFloat = 42
     static let bottomBarInfoSymbolName = "info.circle"
     static let bottomBarStatusToInfoSpacing: CGFloat = 8
     static let filmstripOverlayHeight: CGFloat = 98
@@ -202,6 +204,8 @@ final class MainWindowController: NSWindowController {
     let pageControlsAutoHide = OverlayAutoHideScheduler()
     var usageHintTimer: Timer?
     var canvasTrailingConstraint: NSLayoutConstraint!
+    var canvasTopConstraint: NSLayoutConstraint!
+    var canvasBottomConstraint: NSLayoutConstraint!
     var titleBarHeightConstraint: NSLayoutConstraint!
     var bottomBarHeightConstraint: NSLayoutConstraint!
     var isInspectorDocked = false
@@ -210,10 +214,14 @@ final class MainWindowController: NSWindowController {
     var continuousReadingTask: Task<Void, Never>?
     var continuousReadingFocusID: ImageItem.ID?
     var isInFullScreen = false
+    var isImmersiveChromeModeActive = false
+    var isPointerInChromeRevealZone = false
     var fullScreenChromeHideTimer: Timer?
     var lastAnnouncedLoadedURL: URL?
     private var folderRetryGeneration: UInt64 = 0
     var isFolderBrowserMode = false
+    private var isStartingViewerOpen = false
+    private var hasAutoMaximizedForViewer = false
     private var currentFolderBrowserItems: [ImageItem] = []
     private var currentRoute: ContentRoute? {
         didSet { updateTitleBarControlAvailability() }
@@ -226,6 +234,7 @@ final class MainWindowController: NSWindowController {
     }
     var activeBatchRenameSheet: BatchRenameSheetController?
     private var windowFrameBeforeTitleBarMaximize: NSRect?
+    var visibleFrameProviderForTesting: (() -> NSRect?)?
     var batchActionDialogProviderForTesting: BatchActionDialogProvider?
     var recoveryAlertPresenterForTesting: ((RecoveryAlertPresentation) -> Void)?
     var accessibilityAnnouncementHandlerForTesting: ((String) -> Void)?
@@ -286,8 +295,11 @@ final class MainWindowController: NSWindowController {
     }
 
     private func openImageUsingExistingPipeline(_ url: URL) {
+        isStartingViewerOpen = true
         exitFolderBrowserMode()
         cancelCrop(nil)
+        autoMaximizeWindowForInitialImageIfNeeded()
+        updateChromePresentation()
         let viewModel = viewModel
         Task { [weak viewModel] in
             await viewModel?.open(url: url)
@@ -336,13 +348,11 @@ final class MainWindowController: NSWindowController {
         errorStateView.onRetryRequested = { [weak self] in
             self?.onOpenRequested?()
         }
-        rootView.onPointerMoved = { [weak self] in
-            guard let self else { return }
-            self.hideUsageHint()
-            self.revealFullScreenChromeIfNeeded()
-            guard !self.isFolderBrowserMode else { return }
-            self.revealFilmstripOverlay()
-            self.revealPageControls()
+        rootView.onPointerMovedAtPoint = { [weak self] point in
+            self?.handlePointerMoved(at: point)
+        }
+        rootView.onPointerExited = { [weak self] in
+            self?.handlePointerExitedWindow()
         }
         filmstripOverlayView.onPointerEntered = { [weak self] in
             self?.isPointerOverFilmstrip = true
@@ -425,6 +435,8 @@ final class MainWindowController: NSWindowController {
             imageProgressIndicator.topAnchor.constraint(equalTo: canvas.topAnchor, constant: 16)
         ])
         canvasTrailingConstraint = canvas.trailingAnchor.constraint(equalTo: rootView.trailingAnchor)
+        canvasTopConstraint = canvas.topAnchor.constraint(equalTo: rootView.topAnchor, constant: Self.titleBarHeight)
+        canvasBottomConstraint = canvas.bottomAnchor.constraint(equalTo: rootView.bottomAnchor, constant: -Self.bottomBarHeight)
         titleBarHeightConstraint = titleBarView.heightAnchor.constraint(equalToConstant: Self.titleBarHeight)
         bottomBarHeightConstraint = bottomBarView.heightAnchor.constraint(equalToConstant: Self.bottomBarHeight)
         NSLayoutConstraint.activate([
@@ -452,8 +464,8 @@ final class MainWindowController: NSWindowController {
             bottomBarDivider.heightAnchor.constraint(equalToConstant: 1),
             canvas.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
             canvasTrailingConstraint,
-            canvas.topAnchor.constraint(equalTo: titleBarView.bottomAnchor),
-            canvas.bottomAnchor.constraint(equalTo: bottomBarView.topAnchor),
+            canvasTopConstraint,
+            canvasBottomConstraint,
             continuousReadingView.leadingAnchor.constraint(equalTo: canvas.leadingAnchor),
             continuousReadingView.trailingAnchor.constraint(equalTo: canvas.trailingAnchor),
             continuousReadingView.topAnchor.constraint(equalTo: canvas.topAnchor),
@@ -793,7 +805,7 @@ final class MainWindowController: NSWindowController {
 
     @objc func toggleWindowZoom(_ sender: Any?) {
         guard let window,
-              let visibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else {
+              let visibleFrame = currentScreenVisibleFrame else {
             return
         }
         let transition = Self.titleBarZoomTransition(
@@ -803,6 +815,7 @@ final class MainWindowController: NSWindowController {
         )
         windowFrameBeforeTitleBarMaximize = transition.restorationFrame
         window.setFrame(transition.targetFrame, display: true, animate: true)
+        updateChromePresentation()
     }
 
     @objc func toggleFilmstrip(_ sender: Any?) {
@@ -1133,6 +1146,7 @@ final class MainWindowController: NSWindowController {
 
     private func handleTitleBarDoubleClick(_ event: NSEvent) -> Bool {
         guard event.clickCount == 2,
+              !titleBarView.isHidden,
               let window,
               event.windowNumber == window.windowNumber,
               !isPointOverStandardWindowButton(event.locationInWindow),
@@ -1163,7 +1177,9 @@ final class MainWindowController: NSWindowController {
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         hideUsageHint()
-        revealFullScreenChromeIfNeeded()
+        if isInFullScreen {
+            revealFullScreenChromeIfNeeded()
+        }
         switch Self.keyAction(
             for: event.keyCode,
             shouldEndEditing: shouldEndEditing(for: event),
@@ -1534,11 +1550,52 @@ final class MainWindowController: NSWindowController {
         )
     }
 
-    private static func framesApproximatelyEqual(_ lhs: NSRect, _ rhs: NSRect) -> Bool {
-        abs(lhs.minX - rhs.minX) < 1
-            && abs(lhs.minY - rhs.minY) < 1
-            && abs(lhs.width - rhs.width) < 1
-            && abs(lhs.height - rhs.height) < 1
+    var currentScreenVisibleFrame: NSRect? {
+        visibleFrameProviderForTesting?() ?? window?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+    }
+
+    var isWindowMaximizedToVisibleFrame: Bool {
+        guard let window, let visibleFrame = currentScreenVisibleFrame else { return false }
+        return Self.framesApproximatelyEqual(window.frame, visibleFrame)
+    }
+
+    var usesImmersiveAutoHideChrome: Bool {
+        if isInFullScreen { return true }
+        let hasViewerContent = viewModel.currentImage != nil
+            || viewModel.loadPhase == .loading
+            || viewModel.loadPhase == .preview
+            || isStartingViewerOpen
+        return !isFolderBrowserMode
+            && viewModel.errorMessage == nil
+            && hasViewerContent
+            && isWindowMaximizedToVisibleFrame
+    }
+
+    private func autoMaximizeWindowForInitialImageIfNeeded() {
+        guard !hasAutoMaximizedForViewer,
+              !isInFullScreen,
+              let window,
+              let visibleFrame = currentScreenVisibleFrame else {
+            return
+        }
+        hasAutoMaximizedForViewer = true
+        guard !Self.framesApproximatelyEqual(window.frame, visibleFrame) else { return }
+        windowFrameBeforeTitleBarMaximize = window.frame
+        window.setFrame(visibleFrame, display: true, animate: false)
+    }
+
+    static func framesApproximatelyEqual(_ lhs: NSRect, _ rhs: NSRect) -> Bool {
+        abs(lhs.minX - rhs.minX) <= 2
+            && abs(lhs.minY - rhs.minY) <= 2
+            && abs(lhs.width - rhs.width) <= 2
+            && abs(lhs.height - rhs.height) <= 2
+    }
+
+    static func isPointInChromeRevealZone(_ point: NSPoint, in bounds: NSRect) -> Bool {
+        guard bounds.contains(point) else { return false }
+        let inTopZone = point.y >= bounds.maxY - chromeTopRevealHeight
+        let inBottomZone = point.y <= bounds.minY + chromeBottomRevealHeight
+        return inTopZone || inBottomZone
     }
 
     static func canvasBackgroundColor() -> NSColor {
@@ -1558,6 +1615,9 @@ final class MainWindowController: NSWindowController {
         loadPhase: ImageLoadPhase,
         hasError: Bool
     ) {
+        if loadPhase != .empty {
+            isStartingViewerOpen = false
+        }
         emptyStateView.isHidden = isFolderBrowserMode || !Self.shouldDisplayEmptyState(
             hasCurrentImage: hasCurrentImage,
             loadPhase: loadPhase,
@@ -1583,9 +1643,11 @@ final class MainWindowController: NSWindowController {
         } else if !hasCurrentImage || isFolderBrowserMode {
             hideUsageHint()
         }
+        updateChromePresentation()
     }
 
     private func enterFolderBrowserMode() {
+        isStartingViewerOpen = false
         isFolderBrowserMode = true
         canvas.isHidden = true
         continuousReadingView.isHidden = true
@@ -1664,7 +1726,18 @@ final class MainWindowController: NSWindowController {
     var isFullScreenChromeVisibleForTesting: Bool {
         !titleBarView.isHidden && !bottomBarView.isHidden
     }
+    var isImmersiveChromeModeActiveForTesting: Bool { isImmersiveChromeModeActive }
+    var areStandardWindowButtonsHiddenForTesting: Bool {
+        guard let window else { return false }
+        return [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+            .compactMap { window.standardWindowButton($0)?.isHidden }
+            .allSatisfy { $0 }
+    }
+    var canvasTopInsetForTesting: CGFloat { canvasTopConstraint.constant }
+    var canvasBottomInsetForTesting: CGFloat { -canvasBottomConstraint.constant }
     func revealFullScreenChromeForTesting() { revealFullScreenChromeIfNeeded() }
+    func handlePointerMovedForTesting(at point: NSPoint) { handlePointerMoved(at: point) }
+    func handlePointerExitedForTesting() { handlePointerExitedWindow() }
     var isFilmstripVisibleForTesting: Bool { !filmstripOverlayView.isHidden }
     var hasKeyMonitorForTesting: Bool { keyMonitor != nil }
     var isPageControlsVisibleForTesting: Bool { !pageNavigationOverlayView.isHidden }
@@ -1815,6 +1888,7 @@ final class MainWindowController: NSWindowController {
 
     func returnToEmptyStateAfterCancelledOpen() {
         guard viewModel.currentImage == nil, viewModel.errorMessage != nil else { return }
+        isStartingViewerOpen = false
         viewModel.resetToEmptyState()
         hasAssignedOpenRequest = false
         updateEmptyStatePresentation()
@@ -1954,6 +2028,8 @@ extension MainWindowController: NSWindowDelegate {
         cancelFolderRetry()
         continuousReadingTask?.cancel()
         continuousReadingTask = nil
+        fullScreenChromeHideTimer?.invalidate()
+        fullScreenChromeHideTimer = nil
         removeKeyMonitor()
         removeTitleBarDoubleClickMonitor()
         externalFileCheckTimer?.invalidate()
@@ -1966,11 +2042,24 @@ extension MainWindowController: NSWindowDelegate {
         externalFileCheckTimer = nil
     }
 
+    func windowDidResize(_ notification: Notification) {
+        updateChromePresentation()
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        updateChromePresentation()
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        updateChromePresentation()
+    }
+
     func windowDidEnterFullScreen(_ notification: Notification) {
         isInFullScreen = true
         fullScreenChromeHideTimer?.invalidate()
         fullScreenChromeHideTimer = nil
-        setFullScreenChromeVisible(false)
+        isPointerInChromeRevealZone = false
+        updateChromePresentation(forceHideInImmersive: true)
         applySettings()
     }
 
@@ -1994,7 +2083,8 @@ extension MainWindowController: NSWindowDelegate {
         isInFullScreen = false
         fullScreenChromeHideTimer?.invalidate()
         fullScreenChromeHideTimer = nil
-        setFullScreenChromeVisible(true)
+        isPointerInChromeRevealZone = false
+        updateChromePresentation(forceSync: true)
         applySettings()
     }
 

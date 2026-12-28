@@ -45,4 +45,27 @@ final class RootInteractionViewTests: XCTestCase {
         }
         XCTAssertEqual(reportedMoves, 1, "窗口外的移动不应唤出翻页箭头和胶片条")
     }
+
+    func testPointerMovedAtPointAndExitedCallbacksDistinguishInsideAndOutside() throws {
+        let controller = MainWindowController(settings: AppSettings(defaults: makeIsolatedDefaults()))
+        addTeardownBlock { @MainActor in controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let rootView = try XCTUnwrap(window.contentView as? RootInteractionView)
+        var reportedPoints: [NSPoint] = []
+        var exitCount = 0
+        rootView.onPointerMovedAtPoint = { reportedPoints.append($0) }
+        rootView.onPointerExited = { exitCount += 1 }
+
+        rootView.mouseMoved(
+            with: mouseMovedEvent(windowNumber: window.windowNumber, at: NSPoint(x: 120, y: 160))
+        )
+        XCTAssertEqual(reportedPoints.count, 1)
+        XCTAssertEqual(exitCount, 0)
+
+        rootView.mouseMoved(
+            with: mouseMovedEvent(windowNumber: window.windowNumber, at: NSPoint(x: -20, y: 160))
+        )
+        XCTAssertEqual(reportedPoints.count, 1)
+        XCTAssertEqual(exitCount, 1)
+    }
 }

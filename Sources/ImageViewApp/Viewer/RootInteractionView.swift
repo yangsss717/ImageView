@@ -3,6 +3,8 @@ import AppKit
 final class RootInteractionView: NSView {
     var onFileDropped: ((URL) -> Void)?
     var onPointerMoved: (() -> Void)?
+    var onPointerMovedAtPoint: ((NSPoint) -> Void)?
+    var onPointerExited: (() -> Void)?
     private var pointerTrackingArea: NSTrackingArea?
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         firstFileURL(from: sender.draggingPasteboard) == nil ? [] : .copy
@@ -28,7 +30,12 @@ final class RootInteractionView: NSView {
             removeTrackingArea(pointerTrackingArea)
         }
 
-        let options: NSTrackingArea.Options = [.activeInKeyWindow, .inVisibleRect, .mouseMoved]
+        let options: NSTrackingArea.Options = [
+            .activeInKeyWindow,
+            .inVisibleRect,
+            .mouseMoved,
+            .mouseEnteredAndExited
+        ]
         let trackingArea = NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil)
         addTrackingArea(trackingArea)
         pointerTrackingArea = trackingArea
@@ -39,12 +46,20 @@ final class RootInteractionView: NSView {
         // 窗口开启了 acceptsMouseMovedEvents，整块屏幕上的鼠标移动都会经响应链送达这里，
         // 与跟踪区域无关；只有落在窗口范围内的移动才应算作"指针在窗口里"，
         // 否则鼠标在窗口外移动也会唤出翻页箭头和胶片条。
-        guard bounds.contains(convert(event.locationInWindow, from: nil)) else {
+        let localPoint = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(localPoint) else {
+            onPointerExited?()
             super.mouseMoved(with: event)
             return
         }
         onPointerMoved?()
+        onPointerMovedAtPoint?(localPoint)
         super.mouseMoved(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onPointerExited?()
+        super.mouseExited(with: event)
     }
 
     @available(*, unavailable)

@@ -1549,7 +1549,7 @@ final class MainWindowControllerTests: XCTestCase {
     }
 
     func testGridBackForwardPreservesScrollOrigin() async throws {
-        let fixture = try makeFolderNavigationFixture(itemNames: (0..<20).map { "\($0).png" })
+        let fixture = try makeFolderNavigationFixture(itemNames: (0..<120).map { "\($0).png" })
         defer { try? FileManager.default.removeItem(at: fixture.folder) }
         await fixture.controller.openFolderForTesting(fixture.folder, scannerItems: fixture.items)
         fixture.controller.setFolderBrowserScrollOriginForTesting(NSPoint(x: 0, y: 123))
@@ -2416,6 +2416,134 @@ final class MainWindowControllerTests: XCTestCase {
             timestamp: 2.6
         )
         XCTAssertEqual(controller.viewerNavigationURLForTesting, urls[1].standardizedFileURL)
+    }
+
+    func testIsPointInChromeRevealZoneMatchesTopAndBottomEdgesOnly() {
+        let bounds = NSRect(x: 0, y: 0, width: 1_440, height: 900)
+
+        XCTAssertTrue(MainWindowController.isPointInChromeRevealZone(NSPoint(x: 720, y: 890), in: bounds))
+        XCTAssertTrue(MainWindowController.isPointInChromeRevealZone(
+            NSPoint(x: 720, y: bounds.maxY - MainWindowController.chromeTopRevealHeight),
+            in: bounds
+        ))
+        XCTAssertTrue(MainWindowController.isPointInChromeRevealZone(NSPoint(x: 720, y: 10), in: bounds))
+        XCTAssertTrue(MainWindowController.isPointInChromeRevealZone(
+            NSPoint(x: 720, y: MainWindowController.chromeBottomRevealHeight),
+            in: bounds
+        ))
+        XCTAssertFalse(MainWindowController.isPointInChromeRevealZone(NSPoint(x: 720, y: 450), in: bounds))
+        XCTAssertFalse(MainWindowController.isPointInChromeRevealZone(NSPoint(x: -10, y: 890), in: bounds))
+    }
+
+    func testOpeningFirstImageAutoMaximizesAndUsesEdgeHoverOverlayChromeWithoutRemaximizing() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let urls = ["a.png", "b.png"].map { folder.appendingPathComponent($0) }
+        for url in urls {
+            try writeTestPNG(to: url)
+        }
+
+        let controller = MainWindowController(settings: AppSettings(defaults: makeIsolatedDefaults()))
+        addTeardownBlock { @MainActor in controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let defaultFrame = window.frame
+        let visibleFrame = window.screen?.visibleFrame
+            ?? NSScreen.main?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1_280, height: 800)
+        controller.visibleFrameProviderForTesting = { visibleFrame }
+
+        // Empty window keeps default size and docked chrome.
+        XCTAssertEqual(controller.canvasTopInsetForTesting, MainWindowController.titleBarHeight)
+        XCTAssertEqual(controller.canvasBottomInsetForTesting, MainWindowController.bottomBarHeight)
+        XCTAssertTrue(controller.isFullScreenChromeVisibleForTesting)
+        XCTAssertFalse(controller.areStandardWindowButtonsHiddenForTesting)
+
+        controller.open(url: urls[0])
+        for _ in 0..<100 where controller.viewerNavigationURLsForTesting.count != 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        // First image open maximizes to screen visibleFrame and hides chrome edge-to-edge.
+        XCTAssertTrue(MainWindowController.framesApproximatelyEqual(window.frame, visibleFrame))
+        XCTAssertTrue(controller.isImmersiveChromeModeActiveForTesting)
+        XCTAssertEqual(controller.canvasTopInsetForTesting, 0)
+        XCTAssertEqual(controller.canvasBottomInsetForTesting, 0)
+        XCTAssertFalse(controller.isFullScreenChromeVisibleForTesting)
+        XCTAssertTrue(controller.areStandardWindowButtonsHiddenForTesting)
+
+        let bounds = try XCTUnwrap(window.contentView?.bounds)
+        // Moving pointer in the middle of the image does not reveal chrome.
+        controller.handlePointerMovedForTesting(at: NSPoint(x: bounds.midX, y: bounds.midY))
+        XCTAssertFalse(controller.isFullScreenChromeVisibleForTesting)
+        XCTAssertEqual(controller.canvasTopInsetForTesting, 0)
+        XCTAssertEqual(controller.canvasBottomInsetForTesting, 0)
+
+        // Moving pointer to top edge reveals floating overlay chrome without shifting canvas insets.
+        controller.handlePointerMovedForTesting(at: NSPoint(x: bounds.midX, y: bounds.maxY - 12))
+        XCTAssertTrue(controller.isFullScreenChromeVisibleForTesting)
+        XCTAssertFalse(controller.areStandardWindowButtonsHiddenForTesting)
+        XCTAssertEqual(controller.canvasTopInsetForTesting, 0)
+        XCTAssertEqual(controller.canvasBottomInsetForTesting, 0)
+
+        // Moving pointer to bottom edge keeps chrome revealed.
+        controller.handlePointerMovedForTesting(at: NSPoint(x: bounds.midX, y: 12))
+        XCTAssertTrue(controller.isFullScreenChromeVisibleForTesting)
+
+        // Double-clicking titlebar restores original default frame and docked chrome.
+        controller.toggleWindowZoom(nil)
+        XCTAssertTrue(MainWindowController.framesApproximatelyEqual(window.frame, defaultFrame))
+        XCTAssertFalse(controller.isImmersiveChromeModeActiveForTesting)
+        XCTAssertEqual(controller.canvasTopInsetForTesting, MainWindowController.titleBarHeight)
+        XCTAssertEqual(controller.canvasBottomInsetForTesting, MainWindowController.bottomBarHeight)
+        XCTAssertTrue(controller.isFullScreenChromeVisibleForTesting)
+        XCTAssertFalse(controller.areStandardWindowButtonsHiddenForTesting)
+
+        // Navigating to next image respects the user's restored window size and does not re-maximize.
+        controller.canvasForTesting.handleScroll(
+            deltaX: 0,
+            deltaY: -1,
+            at: .zero,
+            hasPreciseScrollingDeltas: false,
+            timestamp: 2.0
+        )
+        XCTAssertEqual(controller.viewerNavigationURLForTesting, urls[1].standardizedFileURL)
+        XCTAssertTrue(MainWindowController.framesApproximatelyEqual(window.frame, defaultFrame))
+        XCTAssertFalse(controller.isImmersiveChromeModeActiveForTesting)
+    }
+
+    func testFolderBrowserKeepsDefaultSizeAndRestoresDockedChromeWhenReturningFromMaximizedViewer() async throws {
+        let fixture = try makeFolderNavigationFixture(itemNames: ["one.png", "two.png"])
+        defer { try? FileManager.default.removeItem(at: fixture.folder) }
+        addTeardownBlock { @MainActor in fixture.controller.close() }
+        let window = try XCTUnwrap(fixture.controller.window)
+        let defaultFrame = window.frame
+        let visibleFrame = window.screen?.visibleFrame
+            ?? NSScreen.main?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1_280, height: 800)
+        fixture.controller.visibleFrameProviderForTesting = { visibleFrame }
+
+        await fixture.controller.openFolderForTesting(fixture.folder, scannerItems: fixture.items)
+        XCTAssertTrue(MainWindowController.framesApproximatelyEqual(window.frame, defaultFrame))
+        XCTAssertTrue(fixture.controller.isFullScreenChromeVisibleForTesting)
+
+        fixture.controller.openFirstFolderBrowserItemForTesting()
+        for _ in 0..<100 where !fixture.controller.hasLoadedImageForTesting {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(MainWindowController.framesApproximatelyEqual(window.frame, visibleFrame))
+        XCTAssertTrue(fixture.controller.isImmersiveChromeModeActiveForTesting)
+        XCTAssertFalse(fixture.controller.isFullScreenChromeVisibleForTesting)
+
+        // Returning to folder browser restores docked chrome cleanly.
+        fixture.controller.performTitleBarGridToggleForTesting()
+        XCTAssertTrue(fixture.controller.isFolderBrowserVisibleForTesting)
+        XCTAssertFalse(fixture.controller.isImmersiveChromeModeActiveForTesting)
+        XCTAssertTrue(fixture.controller.isFullScreenChromeVisibleForTesting)
+        XCTAssertEqual(fixture.controller.canvasTopInsetForTesting, MainWindowController.titleBarHeight)
+        XCTAssertEqual(fixture.controller.canvasBottomInsetForTesting, MainWindowController.bottomBarHeight)
     }
 
     private func writeTestPNG(to url: URL) throws {

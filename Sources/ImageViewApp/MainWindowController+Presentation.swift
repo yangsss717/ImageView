@@ -205,26 +205,98 @@ extension MainWindowController {
         usageHintView.isHidden = true
     }
 
+    func handlePointerMoved(at point: NSPoint) {
+        hideUsageHint()
+        updateChromeForPointerLocation(point)
+        guard !isFolderBrowserMode else { return }
+        revealFilmstripOverlay()
+        revealPageControls()
+    }
+
+    func handlePointerExitedWindow() {
+        guard isImmersiveChromeModeActive else { return }
+        isPointerInChromeRevealZone = false
+        if !titleBarView.isHidden || !bottomBarView.isHidden {
+            scheduleChromeAutoHide()
+        }
+    }
+
+    func updateChromePresentation(forceHideInImmersive: Bool = false, forceSync: Bool = false) {
+        let shouldUseImmersive = usesImmersiveAutoHideChrome
+        guard forceSync || forceHideInImmersive || shouldUseImmersive != isImmersiveChromeModeActive else {
+            return
+        }
+        let wasImmersive = isImmersiveChromeModeActive
+        isImmersiveChromeModeActive = shouldUseImmersive
+
+        if shouldUseImmersive {
+            canvasTopConstraint.constant = 0
+            canvasBottomConstraint.constant = 0
+            if !wasImmersive || forceHideInImmersive {
+                fullScreenChromeHideTimer?.invalidate()
+                fullScreenChromeHideTimer = nil
+                isPointerInChromeRevealZone = false
+                setFullScreenChromeVisible(false)
+            } else {
+                setFullScreenChromeVisible(!titleBarView.isHidden)
+            }
+        } else {
+            fullScreenChromeHideTimer?.invalidate()
+            fullScreenChromeHideTimer = nil
+            isPointerInChromeRevealZone = false
+            canvasTopConstraint.constant = Self.titleBarHeight
+            canvasBottomConstraint.constant = -Self.bottomBarHeight
+            setFullScreenChromeVisible(true)
+        }
+        rootView.needsLayout = true
+    }
+
+    private func updateChromeForPointerLocation(_ point: NSPoint) {
+        guard isImmersiveChromeModeActive else { return }
+        let inRevealZone = Self.isPointInChromeRevealZone(point, in: rootView.bounds)
+        isPointerInChromeRevealZone = inRevealZone
+        if inRevealZone {
+            fullScreenChromeHideTimer?.invalidate()
+            fullScreenChromeHideTimer = nil
+            setFullScreenChromeVisible(true)
+        } else if (!titleBarView.isHidden || !bottomBarView.isHidden), fullScreenChromeHideTimer == nil {
+            scheduleChromeAutoHide()
+        }
+    }
+
     func revealFullScreenChromeIfNeeded() {
-        guard isInFullScreen else { return }
+        guard isImmersiveChromeModeActive || isInFullScreen else { return }
         setFullScreenChromeVisible(true)
+        scheduleChromeAutoHide()
+    }
+
+    private func scheduleChromeAutoHide() {
         fullScreenChromeHideTimer?.invalidate()
         fullScreenChromeHideTimer = Timer.scheduledTimer(
             withTimeInterval: Self.overlayAutoHideDelay,
             repeats: false
         ) { [weak self] _ in
-            Task { @MainActor in self?.setFullScreenChromeVisible(false) }
+            Task { @MainActor [weak self] in
+                guard let self, self.isImmersiveChromeModeActive, !self.isPointerInChromeRevealZone else {
+                    return
+                }
+                self.setFullScreenChromeVisible(false)
+                self.fullScreenChromeHideTimer = nil
+            }
         }
     }
 
     func setFullScreenChromeVisible(_ visible: Bool) {
-        titleBarHeightConstraint.constant = visible ? Self.titleBarHeight : 0
-        bottomBarHeightConstraint.constant = visible ? Self.bottomBarHeight : 0
+        let showStandardButtons = visible || isInFullScreen
         titleBarView.isHidden = !visible
         titleBarDivider.isHidden = !visible
         bottomBarView.isHidden = !visible
         bottomBarDivider.isHidden = !visible
-        rootView.needsLayout = true
+        if let window {
+            for buttonType in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                window.standardWindowButton(buttonType)?.isHidden = !showStandardButtons
+            }
+        }
     }
 
     func announceLoadedImageIfNeeded(hasImage: Bool, loadPhase: ImageLoadPhase) {
