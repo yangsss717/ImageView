@@ -376,12 +376,51 @@ final class ImageDecodeServiceTests: XCTestCase {
 
     func testRequiredRasterFormatsHaveSystemDecoderRegistration() throws {
         let sourceTypes = Set(CGImageSourceCopyTypeIdentifiers() as? [String] ?? [])
-        let formats: [SupportedImageFormat] = [.jpeg, .png, .gif, .tiff, .bmp, .heic, .heif, .webp, .avif]
+        let formats: [SupportedImageFormat] = [.jpeg, .png, .gif, .tiff, .bmp, .heic, .heif, .webp, .avif, .icns]
 
         for format in formats {
             let identifier = try XCTUnwrap(format.imageIOTypeIdentifier, "Missing ImageIO type for \(format)")
             XCTAssertTrue(sourceTypes.contains(identifier), "ImageIO has no decoder registered for \(identifier)")
         }
+    }
+
+    func testSelectPrimaryImageIndexChoosesLargestRepresentation() {
+        XCTAssertEqual(
+            ImageDecodeService.selectPrimaryImageIndex(dimensions: [
+                CGSize(width: 16, height: 16),
+                CGSize(width: 512, height: 512),
+                CGSize(width: 128, height: 128)
+            ]),
+            1
+        )
+        XCTAssertEqual(
+            ImageDecodeService.selectPrimaryImageIndex(dimensions: [
+                nil,
+                CGSize(width: 32, height: 32),
+                CGSize(width: 256, height: 256)
+            ]),
+            2
+        )
+    }
+
+    func testDecodeMultiResolutionICNSSelectsLargestStaticRepresentation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("icon.icns")
+        try writeMultiResolutionICNS(to: url)
+
+        let decoded = try ImageDecodeService().decode(url: url, format: .icns)
+        XCTAssertEqual(decoded.pixelSize, CGSize(width: 128, height: 128))
+        XCTAssertEqual(decoded.sourcePixelSize, CGSize(width: 128, height: 128))
+        XCTAssertFalse(decoded.isAnimated)
+        XCTAssertTrue(decoded.animationFrames.isEmpty)
+        XCTAssertNil(decoded.animationFrameSource)
+
+        let thumbnail = try ImageDecodeService().decode(url: url, format: .icns, purpose: .thumbnail(maxPixelSize: 64))
+        XCTAssertEqual(thumbnail.pixelSize, CGSize(width: 64, height: 64))
+        XCTAssertEqual(thumbnail.sourcePixelSize, CGSize(width: 128, height: 128))
+        XCTAssertFalse(thumbnail.isAnimated)
     }
 
     func testDecodeGeneratedSystemWritableRequiredFormats() throws {
@@ -713,6 +752,19 @@ final class ImageDecodeServiceTests: XCTestCase {
             maximum = max(maximum, value)
         }
         return (minimum, maximum)
+    }
+
+    private func writeMultiResolutionICNS(to url: URL) throws {
+        let small = try makeImage(width: 32, height: 32)
+        let large = try makeImage(width: 128, height: 128)
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.icns.identifier as CFString, 2, nil) else {
+            throw TestError.cannotEncodeImage
+        }
+        CGImageDestinationAddImage(destination, small, nil)
+        CGImageDestinationAddImage(destination, large, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            throw TestError.cannotEncodeImage
+        }
     }
 
     private func writeAnimatedGIF(to url: URL) throws {

@@ -13,8 +13,10 @@ final class FileAssociationSettingsModelTests: XCTestCase {
 
         XCTAssertEqual(model.visibleFormats, [
             .jpeg, .png, .gif, .webp, .heic,
-            .tiff, .bmp, .heif, .avif, .svg, .arw, .nef
+            .tiff, .bmp, .heif, .avif, .svg, .icns, .arw, .nef
         ])
+        XCTAssertFalse(FileAssociationSettingsModel.commonFormats.contains(.icns))
+        XCTAssertTrue(FileAssociationSettingsModel.allFormats.contains(.icns))
         XCTAssertFalse(FileAssociationSettingsModel.commonFormats.contains(.arw))
         XCTAssertTrue(FileAssociationSettingsModel.allFormats.contains(.arw))
         XCTAssertTrue(FileAssociationSettingsModel.allFormats.contains(.nef))

@@ -18,7 +18,10 @@ public struct ImageMetadataService {
         let fileSize = attributes?[.size] as? NSNumber
         let modifiedAt = attributes?[.modificationDate] as? Date
         let imageProperties = CGImageSourceCreateWithURL(url as CFURL, nil)
-            .flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+            .flatMap { source -> [CFString: Any]? in
+                let index = ImageDecodeService.primaryImageIndex(for: source, format: format)
+                return CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+            }
         let exif = imageProperties?[kCGImagePropertyExifDictionary] as? [CFString: Any]
         let tiff = imageProperties?[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
         let capturedAt = (exif?[kCGImagePropertyExifDateTimeOriginal] as? String).flatMap(Self.exifDate)

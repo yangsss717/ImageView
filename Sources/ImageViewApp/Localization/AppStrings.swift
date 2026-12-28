@@ -37,7 +37,7 @@ enum AppStrings {
         "settings.format.jpeg", "settings.format.png", "settings.format.gif",
         "settings.format.webp", "settings.format.heic", "settings.format.tiff",
         "settings.format.bmp", "settings.format.heif", "settings.format.avif",
-        "settings.format.svg", "settings.format.arw", "settings.format.nef"
+        "settings.format.svg", "settings.format.icns", "settings.format.arw", "settings.format.nef"
     ]
 
     static let emptyStateKeys = [

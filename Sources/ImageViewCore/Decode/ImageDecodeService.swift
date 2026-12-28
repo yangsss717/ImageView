@@ -140,13 +140,49 @@ public final class ImageDecodeService: @unchecked Sendable {
     }
 
     public static func requiresDownsampledPreview(url: URL, maxPixelSize: CGFloat) -> Bool {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return true
+        }
+        let index: Int
+        if SupportedImageFormat(fileExtension: url.pathExtension) == .icns {
+            index = primaryImageIndex(for: source, format: .icns)
+        } else {
+            index = 0
+        }
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
               let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue else {
             return true
         }
         return max(width, height) > Double(maxPixelSize)
+    }
+
+    static func primaryImageIndex(for source: CGImageSource, format: SupportedImageFormat) -> Int {
+        guard format == .icns else { return 0 }
+        let count = CGImageSourceGetCount(source)
+        guard count > 1 else { return 0 }
+        let sizes: [CGSize?] = (0..<count).map { index in
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+            return orientedPixelSize(properties: properties)
+        }
+        return selectPrimaryImageIndex(dimensions: sizes)
+    }
+
+    static func selectPrimaryImageIndex(dimensions: [CGSize?]) -> Int {
+        var bestIndex = 0
+        var bestArea: CGFloat = -1
+        var bestMaxSide: CGFloat = -1
+        for (index, size) in dimensions.enumerated() {
+            guard let size, size.width > 0, size.height > 0 else { continue }
+            let area = size.width * size.height
+            let maxSide = max(size.width, size.height)
+            if area > bestArea || (area == bestArea && maxSide > bestMaxSide) {
+                bestIndex = index
+                bestArea = area
+                bestMaxSide = maxSide
+            }
+        }
+        return bestIndex
     }
 
     public func decode(url: URL, format: SupportedImageFormat, maxPixelSize: CGFloat? = nil) throws -> DecodedImage {
@@ -160,7 +196,7 @@ public final class ImageDecodeService: @unchecked Sendable {
             return decoded
         }
 
-        if format == .svg || format == .webp || format == .avif {
+        if format == .svg || format == .webp || format == .avif || format == .icns {
             return try decodeWithFallback(url: url, format: format, purpose: purpose)
         }
 
@@ -172,7 +208,8 @@ public final class ImageDecodeService: @unchecked Sendable {
         format: SupportedImageFormat,
         purpose: ImageDecodePurpose
     ) -> DecodedImage? {
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let primaryIndex = Self.primaryImageIndex(for: source, format: format)
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, primaryIndex, nil) as? [CFString: Any]
         let sourcePixelSize = Self.orientedPixelSize(properties: properties)
         let sourceMaxPixelSize = sourcePixelSize.map { max($0.width, $0.height) } ?? 1
         let plan = Self.imageIODecodePlan(
@@ -181,7 +218,8 @@ public final class ImageDecodeService: @unchecked Sendable {
             sourceMaxPixelSize: sourceMaxPixelSize
         )
         let options = plan.thumbnailOptions
-        let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        let image = CGImageSourceCreateThumbnailAtIndex(source, primaryIndex, options as CFDictionary)
+            ?? (purpose == .full ? CGImageSourceCreateImageAtIndex(source, primaryIndex, nil) : nil)
 
         guard let image else {
             return nil
@@ -192,9 +230,10 @@ public final class ImageDecodeService: @unchecked Sendable {
         let isFullResolution = purpose == .full || decodedPixelSize == resolvedSourcePixelSize
 
         let frameCount = CGImageSourceGetCount(source)
+        let isAnimatedContainer = format != .icns && frameCount > 1
         let animationFrames: [AnimatedFrame]
         let animationFrameSource: AnimatedFrameSource?
-        if plan.loadsAnimationFrames, frameCount > 1 {
+        if plan.loadsAnimationFrames, isAnimatedContainer {
             let estimatedCost = estimatedAnimationByteCost(source: source)
             if let estimatedCost, estimatedCost <= animationByteLimit {
                 animationFrames = decodeAnimationFrames(source: source, options: options)
@@ -210,7 +249,7 @@ public final class ImageDecodeService: @unchecked Sendable {
         return DecodedImage(
             cgImage: image,
             pixelSize: decodedPixelSize,
-            isAnimated: frameCount > 1,
+            isAnimated: isAnimatedContainer,
             animationFrames: animationFrames,
             animationFrameSource: animationFrameSource,
             sourcePixelSize: resolvedSourcePixelSize,

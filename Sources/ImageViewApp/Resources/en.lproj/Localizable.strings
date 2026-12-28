@@ -216,6 +216,7 @@
 "settings.format.heif" = "HEIF";
 "settings.format.avif" = "AVIF";
 "settings.format.svg" = "SVG";
+"settings.format.icns" = "ICNS";
 "settings.format.arw" = "ARW";
 "settings.format.nef" = "NEF";
 "inspector.title" = "Info";

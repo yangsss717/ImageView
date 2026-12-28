@@ -12,6 +12,7 @@ public enum SupportedImageFormat: String, CaseIterable, Sendable, Hashable {
     case webp
     case avif
     case svg
+    case icns
     case arw
     case nef
 
@@ -37,6 +38,8 @@ public enum SupportedImageFormat: String, CaseIterable, Sendable, Hashable {
             self = .avif
         case "svg":
             self = .svg
+        case "icns":
+            self = .icns
         case "arw":
             self = .arw
         case "nef":
@@ -50,7 +53,7 @@ public enum SupportedImageFormat: String, CaseIterable, Sendable, Hashable {
         switch self {
         case .jpeg, .png, .tiff, .bmp, .heic, .heif:
             return true
-        case .gif, .webp, .avif, .svg, .arw, .nef:
+        case .gif, .webp, .avif, .svg, .icns, .arw, .nef:
             return false
         }
     }
@@ -77,6 +80,8 @@ public enum SupportedImageFormat: String, CaseIterable, Sendable, Hashable {
             return UTType(filenameExtension: "avif")
         case .svg:
             return UTType.svg
+        case .icns:
+            return UTType.icns
         case .arw:
             return UTType(importedAs: "com.sony.arw-raw-image", conformingTo: .rawImage)
         case .nef:

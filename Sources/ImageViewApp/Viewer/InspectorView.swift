@@ -157,6 +157,8 @@ extension SupportedImageFormat {
             return "AVIF"
         case .svg:
             return "SVG"
+        case .icns:
+            return "ICNS"
         case .arw:
             return "ARW"
         case .nef:

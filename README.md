@@ -4,7 +4,7 @@ ImageView 是一款原生 macOS 图片浏览器，面向快速打开、同目录
 
 ## 当前功能
 
-- 支持 JPEG、PNG、GIF、TIFF、BMP、HEIC、HEIF、WebP、AVIF、SVG，以及 Sony ARW 和 Nikon NEF（RAW；只读）。
+- 支持 JPEG、PNG、GIF、TIFF、BMP、HEIC、HEIF、WebP、AVIF、SVG、ICNS，以及 Sony ARW 和 Nikon NEF（RAW；只读）。
 - 同名 ARW/NEF 与 JPG 自动组合显示；移到废纸篓、撤销和重做会将整个组合视为一个操作。
 - 从 Finder、拖放、最近项目或“打开”菜单载入图片；同目录自然排序浏览。
 - 同时打开多个独立图片窗口；首张图片复用启动空窗口，打开图片默认铺满屏幕可见区并自动隐藏顶/底栏（鼠标移近边缘时悬浮显示），关闭最后一个图片窗口自动退出应用。

@@ -49,6 +49,31 @@ final class ImageMetadataServiceTests: XCTestCase {
         XCTAssertEqual(metadata.focalLength, 50)
     }
 
+    func testMetadataReadsICNSColorPropertiesFromLargestRepresentation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("icon.icns")
+        let context = CGContext(
+            data: nil, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 128 * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        guard let image = context.makeImage(),
+              let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.icns.identifier as CFString, 1, nil) else {
+            throw TestError.cannotCreateImage
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw TestError.cannotCreateImage }
+
+        let metadata = ImageMetadataService().metadata(for: url, format: .icns, pixelWidth: 128, pixelHeight: 128)
+
+        XCTAssertEqual(metadata.format, .icns)
+        XCTAssertEqual(metadata.pixelWidth, 128)
+        XCTAssertEqual(metadata.pixelHeight, 128)
+        XCTAssertEqual(metadata.colorSpace, "RGB")
+        XCTAssertEqual(metadata.bitDepth, 8)
+    }
+
     private func writeJPEGWithExif(to url: URL) throws {
         let context = CGContext(
             data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8,

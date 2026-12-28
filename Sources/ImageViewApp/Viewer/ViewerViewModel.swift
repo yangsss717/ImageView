@@ -1140,7 +1140,7 @@ final class ViewerViewModel: ObservableObject {
 
     static func canPreloadInBackground(_ format: SupportedImageFormat) -> Bool {
         switch format {
-        case .gif, .svg, .webp, .avif, .arw, .nef:
+        case .gif, .svg, .webp, .avif, .icns, .arw, .nef:
             return false
         case .jpeg, .png, .tiff, .bmp, .heic, .heif:
             return true

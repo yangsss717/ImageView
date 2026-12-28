@@ -16,6 +16,7 @@ final class PreferencesWindowControllerTests: XCTestCase {
         XCTAssertNotNil(content.viewWithIdentifier("fileAssociation.webp"))
         XCTAssertNotNil(content.viewWithIdentifier("fileAssociation.heic"))
         XCTAssertNil(content.viewWithIdentifier("fileAssociation.svg"))
+        XCTAssertNil(content.viewWithIdentifier("fileAssociation.icns"))
         XCTAssertNil(content.viewWithIdentifier("fileAssociation.arw"))
         XCTAssertNil(content.viewWithIdentifier("fileAssociation.nef"))
     }
@@ -45,7 +46,7 @@ final class PreferencesWindowControllerTests: XCTestCase {
         XCTAssertEqual(direction.itemTitles, ["从左到右", "从右到左"])
     }
 
-    func testShowAllRevealsExactlyTwelveFormatsIncludingRAWFormats() throws {
+    func testShowAllRevealsExactlyThirteenFormatsIncludingICNSAndRAWFormats() throws {
         let controller = makeController(preferredLanguages: ["en"])
         let content = try XCTUnwrap(controller.window?.contentView)
         let button = try XCTUnwrap(content.viewWithIdentifier("fileAssociation.showAll") as? NSButton)
@@ -54,7 +55,11 @@ final class PreferencesWindowControllerTests: XCTestCase {
 
         XCTAssertEqual(SupportedImageFormat.allCases.filter {
             content.viewWithIdentifier("fileAssociation.\($0.rawValue)") != nil
-        }.count, 12)
+        }.count, 13)
+        let icnsCheckbox = try XCTUnwrap(content.viewWithIdentifier("fileAssociation.icns.checkbox") as? NSButton)
+        let icnsExtensions = try XCTUnwrap(content.viewWithIdentifier("fileAssociation.icns.extensions") as? NSTextField)
+        XCTAssertEqual(icnsCheckbox.title, "ICNS")
+        XCTAssertEqual(icnsExtensions.stringValue, "ICNS")
         let checkbox = try XCTUnwrap(content.viewWithIdentifier("fileAssociation.arw.checkbox") as? NSButton)
         let extensions = try XCTUnwrap(content.viewWithIdentifier("fileAssociation.arw.extensions") as? NSTextField)
         XCTAssertEqual(checkbox.title, "ARW")

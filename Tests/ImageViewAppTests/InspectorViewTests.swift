@@ -21,6 +21,10 @@ final class InspectorViewTests: XCTestCase {
         XCTAssertEqual(InspectorView.exposureTimeText(2), "2.00 s")
     }
 
+    func testICNSFormatHasInspectorDisplayName() {
+        XCTAssertEqual(SupportedImageFormat.icns.displayName, "ICNS")
+    }
+
     func testSonyARWFormatHasInspectorDisplayName() {
         XCTAssertEqual(SupportedImageFormat.arw.displayName, "ARW")
     }
