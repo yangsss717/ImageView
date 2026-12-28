@@ -1118,7 +1118,9 @@ final class MainWindowController: NSWindowController {
     private func installKeyMonitor() {
         removeKeyMonitor()
         keyMonitor = LocalEventMonitor(mask: .keyDown) { [weak self] event in
-            guard let self, self.window?.isKeyWindow == true else {
+            guard let self,
+                  self.window?.isKeyWindow == true,
+                  self.window?.attachedSheet == nil else {
                 return event
             }
             return self.handleKeyDown(event) ? nil : event
@@ -1185,7 +1187,8 @@ final class MainWindowController: NSWindowController {
             shouldEndEditing: shouldEndEditing(for: event),
             isCropping: cropOverlay.isCropping,
             modifierFlags: event.modifierFlags,
-            isFolderBrowserMode: isFolderBrowserMode
+            isFolderBrowserMode: isFolderBrowserMode,
+            isInFullScreen: isInFullScreen
         ) {
         case .showPrevious:
             navigateToPreviousImage()
@@ -1194,7 +1197,7 @@ final class MainWindowController: NSWindowController {
             navigateToNextImage()
             return true
         case .closeWindow:
-            window?.performClose(nil)
+            requestCloseWindow()
             return true
         case .moveToTrash:
             confirmUnsavedEditsIfNeeded(for: .movingToTrash) { [weak self] in
@@ -1234,32 +1237,53 @@ final class MainWindowController: NSWindowController {
         return responder is NSText || responder is NSTextView
     }
 
+    func requestCloseWindow() {
+        guard let window else { return }
+        if window.standardWindowButton(.closeButton)?.isHidden == true {
+            if windowShouldClose(window) {
+                window.close()
+            }
+            return
+        }
+        window.performClose(nil)
+    }
+
     static func keyAction(
         for keyCode: UInt16,
         shouldEndEditing: Bool,
         isCropping: Bool = false,
         modifierFlags: NSEvent.ModifierFlags = [],
-        isFolderBrowserMode: Bool = false
+        isFolderBrowserMode: Bool = false,
+        isInFullScreen: Bool = false
     ) -> KeyAction {
         if keyCode == 13, modifierFlags.contains(.command) {
             return .closeWindow
         }
 
-        if isFolderBrowserMode {
-            switch keyCode {
-            case 53:
-                return shouldEndEditing ? .endEditing : .passThrough
-            default:
+        if keyCode == 53 {
+            guard modifierFlags.intersection([.command, .option, .control]).isEmpty else {
                 return .passThrough
             }
+            if shouldEndEditing {
+                return .endEditing
+            }
+            if !isFolderBrowserMode, isCropping {
+                return .cancelCrop
+            }
+            if isInFullScreen {
+                return .toggleFullscreen
+            }
+            return .closeWindow
+        }
+
+        if isFolderBrowserMode {
+            return .passThrough
         }
 
         if isCropping {
             switch keyCode {
             case 36:
                 return .applyCrop
-            case 53:
-                return .cancelCrop
             default:
                 break
             }
@@ -1278,8 +1302,6 @@ final class MainWindowController: NSWindowController {
             return .startCropping
         case 36:
             return .toggleFullscreen
-        case 53:
-            return shouldEndEditing ? .endEditing : .passThrough
         default:
             return .passThrough
         }
@@ -1738,6 +1760,7 @@ final class MainWindowController: NSWindowController {
     func revealFullScreenChromeForTesting() { revealFullScreenChromeIfNeeded() }
     func handlePointerMovedForTesting(at point: NSPoint) { handlePointerMoved(at: point) }
     func handlePointerExitedForTesting() { handlePointerExitedWindow() }
+    func handleKeyDownForTesting(_ event: NSEvent) -> Bool { handleKeyDown(event) }
     var isFilmstripVisibleForTesting: Bool { !filmstripOverlayView.isHidden }
     var hasKeyMonitorForTesting: Bool { keyMonitor != nil }
     var isPageControlsVisibleForTesting: Bool { !pageNavigationOverlayView.isHidden }
@@ -2098,7 +2121,7 @@ extension MainWindowController: NSWindowDelegate {
                 guard let self else { return }
                 let saved = await self.viewModel.saveCurrentEdits()
                 self.imageOperationTask = nil
-                if saved { sender.performClose(nil) }
+                if saved { sender.close() }
             }
             return false
         case .discard:

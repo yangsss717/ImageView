@@ -185,9 +185,32 @@ final class MainWindowControllerTests: XCTestCase {
         )
     }
 
-    func testEscapeOnlyEndsEditingWhenDismissibleEditingStateExists() {
+    func testEscapePrioritizesEditingCropAndFullScreenBeforeClosingWindow() {
         XCTAssertEqual(MainWindowController.keyAction(for: 53, shouldEndEditing: true), .endEditing)
-        XCTAssertEqual(MainWindowController.keyAction(for: 53, shouldEndEditing: false), .passThrough)
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 53, shouldEndEditing: true, isFolderBrowserMode: true),
+            .endEditing
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 53, shouldEndEditing: false, isCropping: true),
+            .cancelCrop
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 53, shouldEndEditing: false, isInFullScreen: true),
+            .toggleFullscreen
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 53, shouldEndEditing: false),
+            .closeWindow
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 53, shouldEndEditing: false, isFolderBrowserMode: true),
+            .closeWindow
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 53, shouldEndEditing: false, modifierFlags: [.command]),
+            .passThrough
+        )
     }
 
     func testCropKeyActionsOverrideNormalWindowActionsWhileCropping() {
@@ -2544,6 +2567,56 @@ final class MainWindowControllerTests: XCTestCase {
         XCTAssertTrue(fixture.controller.isFullScreenChromeVisibleForTesting)
         XCTAssertEqual(fixture.controller.canvasTopInsetForTesting, MainWindowController.titleBarHeight)
         XCTAssertEqual(fixture.controller.canvasBottomInsetForTesting, MainWindowController.bottomBarHeight)
+    }
+
+    func testEscapeClosesMaximizedWindowEvenWhenCloseButtonIsHiddenAndRespectsUnsavedEdits() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let imageURL = folder.appendingPathComponent("a.png")
+        try writeTestPNG(to: imageURL)
+
+        let controller = MainWindowController(settings: AppSettings(defaults: makeIsolatedDefaults()))
+        let window = try XCTUnwrap(controller.window)
+        let visibleFrame = window.screen?.visibleFrame
+            ?? NSScreen.main?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1_280, height: 800)
+        controller.visibleFrameProviderForTesting = { visibleFrame }
+
+        var closeCount = 0
+        controller.onWindowDidClose = { _ in closeCount += 1 }
+        controller.open(url: imageURL)
+        for _ in 0..<100 where !controller.canEditCurrentImageForTesting {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(controller.areStandardWindowButtonsHiddenForTesting)
+
+        let escapeEvent = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: "\u{1B}",
+            charactersIgnoringModifiers: "\u{1B}",
+            isARepeat: false,
+            keyCode: 53
+        ))
+
+        // Cancelling unsaved edits prevents Escape from closing the window.
+        controller.rotateClockwise(nil)
+        await controller.waitForImageOperationForTesting()
+        XCTAssertTrue(controller.hasUnsavedEditsForTesting)
+        controller.setUnsavedChangesChoiceForTesting(.cancel)
+        XCTAssertTrue(controller.handleKeyDownForTesting(escapeEvent))
+        XCTAssertEqual(closeCount, 0)
+
+        // Discarding unsaved edits allows Escape to close cleanly even with hidden close button.
+        controller.setUnsavedChangesChoiceForTesting(.discard)
+        XCTAssertTrue(controller.handleKeyDownForTesting(escapeEvent))
+        XCTAssertEqual(closeCount, 1)
     }
 
     private func writeTestPNG(to url: URL) throws {
