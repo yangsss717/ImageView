@@ -185,6 +185,46 @@ final class MainWindowControllerTests: XCTestCase {
         )
     }
 
+    func testKeyActionRoutesControlDTrashAndControlZRestoreOnlyInViewerOutsideTextEditing() {
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 2, shouldEndEditing: false, modifierFlags: [.control]),
+            .moveToTrash
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 6, shouldEndEditing: false, modifierFlags: [.control]),
+            .undoMoveToTrash
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 2, shouldEndEditing: false, modifierFlags: [.control], isTextEditing: true),
+            .passThrough
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 6, shouldEndEditing: false, modifierFlags: [.control], isTextEditing: true),
+            .passThrough
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 2, shouldEndEditing: false, modifierFlags: [.control], isFolderBrowserMode: true),
+            .passThrough
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 6, shouldEndEditing: false, modifierFlags: [.control], isFolderBrowserMode: true),
+            .passThrough
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 2, shouldEndEditing: false, modifierFlags: [.command, .control]),
+            .passThrough
+        )
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 6, shouldEndEditing: false, modifierFlags: [.control, .shift]),
+            .passThrough
+        )
+        // Existing Delete shortcut stays active.
+        XCTAssertEqual(
+            MainWindowController.keyAction(for: 51, shouldEndEditing: false),
+            .moveToTrash
+        )
+    }
+
     func testEscapePrioritizesEditingCropAndFullScreenBeforeClosingWindow() {
         XCTAssertEqual(MainWindowController.keyAction(for: 53, shouldEndEditing: true), .endEditing)
         XCTAssertEqual(

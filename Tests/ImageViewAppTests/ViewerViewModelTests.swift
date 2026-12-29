@@ -1114,7 +1114,7 @@ final class ViewerViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.errorMessage)
     }
 
-    func testUndoAfterMoveToTrashRestoresOriginalImageAndEnablesRedo() async throws {
+    func testUndoMoveToTrashRestoresOriginalImageSeparatelyFromEditUndo() async throws {
         let imageURL = try makeTemporaryPNG(width: 5, height: 4, name: "undo-trash")
         defer { try? FileManager.default.removeItem(at: imageURL.deletingLastPathComponent()) }
         let trashedURL = imageURL.deletingLastPathComponent().appendingPathComponent("trashed-undo-trash.png")
@@ -1129,61 +1129,63 @@ final class ViewerViewModelTests: XCTestCase {
 
         viewModel.moveCurrentToTrash()
 
-        XCTAssertTrue(viewModel.canUndo)
-        XCTAssertEqual(
-            viewModel.undoMenuTitle,
-            String(
-                format: AppStrings.text("menu.edit.undoNamed"),
-                AppStrings.text("editing.operation.moveToTrash")
-            )
-        )
-        let operationResult4 = await viewModel.undoEdit()
-        XCTAssertTrue(operationResult4)
+        XCTAssertTrue(viewModel.canUndoMoveToTrash)
+        XCTAssertFalse(viewModel.canUndo)
+        let editUndoResult = await viewModel.undoEdit()
+        XCTAssertFalse(editUndoResult)
+
+        let restoreResult = viewModel.undoMoveToTrash()
+        XCTAssertTrue(restoreResult)
         await waitUntil { viewModel.loadPhase == .full }
         XCTAssertEqual(restoredPair.value?.0, trashedURL)
         XCTAssertEqual(restoredPair.value?.1, imageURL)
         XCTAssertEqual(viewModel.navigationState?.currentItem?.url, imageURL)
-        XCTAssertTrue(viewModel.canRedo)
-        XCTAssertEqual(
-            viewModel.redoMenuTitle,
-            String(
-                format: AppStrings.text("menu.edit.redoNamed"),
-                AppStrings.text("editing.operation.moveToTrash")
-            )
-        )
-    }
-
-    func testRedoAfterUndoingMoveToTrashMovesRestoredImageBackToTrash() async throws {
-        let imageURL = try makeTemporaryPNG(width: 5, height: 4, name: "redo-trash")
-        defer { try? FileManager.default.removeItem(at: imageURL.deletingLastPathComponent()) }
-        let firstTrashURL = imageURL.deletingLastPathComponent().appendingPathComponent("first-trash.png")
-        let secondTrashURL = imageURL.deletingLastPathComponent().appendingPathComponent("second-trash.png")
-        let trashCallCount = ViewerLockedValue(0)
-        let viewModel = ViewerViewModel(
-            moveToTrashAtURL: { _ in
-                let callCount = trashCallCount.update {
-                    $0 += 1
-                    return $0
-                }
-                return callCount == 1 ? firstTrashURL : secondTrashURL
-            },
-            restoreFromTrashAtURL: { _, _ in }
-        )
-        await viewModel.open(url: imageURL)
-        viewModel.moveCurrentToTrash()
-        let operationResult5 = await viewModel.undoEdit()
-        XCTAssertTrue(operationResult5)
-
-        let operationResult6 = await viewModel.redoEdit()
-        XCTAssertTrue(operationResult6)
-
-        XCTAssertEqual(trashCallCount.value, 2)
-        XCTAssertNil(viewModel.navigationState)
-        XCTAssertTrue(viewModel.canUndo)
+        XCTAssertFalse(viewModel.canUndoMoveToTrash)
         XCTAssertFalse(viewModel.canRedo)
     }
 
-    func testPairedRawAndJPEGMoveToTrashUndoAndRedoAsSingleOperation() async throws {
+    func testUndoMoveToTrashRestoresMultipleTrashedImagesInReverseOrderUpToHistoryLimit() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let items = (1...22).map { index in
+            ImageItem(url: folder.appendingPathComponent(String(format: "%02d.png", index)), format: .png)
+        }
+        let image = try makeDecodedImage(width: 4, height: 4)
+        let restoredDestinations = ViewerLockedValue<[URL]>([])
+        let viewModel = ViewerViewModel(
+            scanContainingDirectory: { _ in items },
+            moveToTrashAtURL: { url in
+                folder.appendingPathComponent("trash-\(url.lastPathComponent)")
+            },
+            restoreFromTrashAtURL: { _, destination in
+                restoredDestinations.update { $0.append(destination) }
+            },
+            loadImageAtURL: { _, _ in image },
+            loadPreviewAtURL: { _, _ in image }
+        )
+        await viewModel.open(url: items[0].url)
+
+        for _ in 0..<22 {
+            viewModel.moveCurrentToTrash()
+        }
+
+        XCTAssertNil(viewModel.navigationState)
+        XCTAssertEqual(viewModel.loadPhase, .empty)
+        XCTAssertEqual(viewModel.trashUndoCountForTesting, ViewerViewModel.maximumTrashUndoHistoryCount)
+
+        for expectedIndex in stride(from: 21, through: 2, by: -1) {
+            XCTAssertTrue(viewModel.undoMoveToTrash())
+            XCTAssertEqual(viewModel.navigationState?.currentItem?.url, items[expectedIndex].url)
+        }
+        XCTAssertFalse(viewModel.canUndoMoveToTrash)
+        XCTAssertFalse(viewModel.undoMoveToTrash())
+        XCTAssertEqual(restoredDestinations.value.first, items[21].url)
+        XCTAssertEqual(restoredDestinations.value.last, items[2].url)
+    }
+
+    func testPairedRawAndJPEGMoveToTrashAndRestoreAsSingleOperation() async throws {
         let jpegURL = URL(fileURLWithPath: "/tmp/paired-trash.JPG")
         let rawURL = URL(fileURLWithPath: "/tmp/paired-trash.ARW")
         let jpegItem = ImageItem(url: jpegURL, format: .jpeg, pairedRawURL: rawURL)
@@ -1208,20 +1210,13 @@ final class ViewerViewModelTests: XCTestCase {
 
         XCTAssertEqual(movedURLs.value, [jpegURL, rawURL])
         XCTAssertNil(viewModel.navigationState)
-        XCTAssertTrue(viewModel.canUndo)
+        XCTAssertTrue(viewModel.canUndoMoveToTrash)
+        XCTAssertFalse(viewModel.canUndo)
 
-        let operationResult7 = await viewModel.undoEdit()
-        XCTAssertTrue(operationResult7)
+        XCTAssertTrue(viewModel.undoMoveToTrash())
         XCTAssertEqual(restoredPairs.value.map(\.1), [jpegURL, rawURL])
         XCTAssertEqual(viewModel.navigationState?.currentItem, jpegItem)
-        XCTAssertTrue(viewModel.canRedo)
-
-        let operationResult8 = await viewModel.redoEdit()
-        XCTAssertTrue(operationResult8)
-        XCTAssertEqual(movedURLs.value, [jpegURL, rawURL, jpegURL, rawURL])
-        XCTAssertNil(viewModel.navigationState)
-        XCTAssertTrue(viewModel.canUndo)
-        XCTAssertFalse(viewModel.canRedo)
+        XCTAssertFalse(viewModel.canUndoMoveToTrash)
     }
 
     func testPairedNEFAndJPEGMoveToTrashAndUndoAsSingleOperation() async throws {
@@ -1247,8 +1242,7 @@ final class ViewerViewModelTests: XCTestCase {
 
         viewModel.moveCurrentToTrash()
         XCTAssertEqual(movedURLs.value, [jpegURL, rawURL])
-        let operationResult9 = await viewModel.undoEdit()
-        XCTAssertTrue(operationResult9)
+        XCTAssertTrue(viewModel.undoMoveToTrash())
         XCTAssertEqual(restoredDestinations.value, [jpegURL, rawURL])
         XCTAssertEqual(viewModel.navigationState?.currentItem, jpegItem)
     }

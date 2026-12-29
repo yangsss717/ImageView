@@ -150,6 +150,20 @@ extension MainWindowController {
         runImageOperation { [viewModel] in if !(await viewModel.redoEdit()) { NSSound.beep() } }
     }
 
+    func restoreLastTrashedImage() {
+        guard viewModel.canUndoMoveToTrash else {
+            NSSound.beep()
+            return
+        }
+        cancelCrop(nil)
+        confirmUnsavedEditsIfNeeded(for: .navigating) { [weak self] in
+            guard let self else { return }
+            if !self.viewModel.undoMoveToTrash() {
+                NSSound.beep()
+            }
+        }
+    }
+
     func renameContextItem(_ item: ImageItem) {
         performWithCurrentItem(item) { [weak self] in
             self?.renameCurrentImage(nil)

@@ -69,6 +69,7 @@ final class MainWindowController: NSWindowController {
         case showNext
         case closeWindow
         case moveToTrash
+        case undoMoveToTrash
         case toggleZoom
         case toggleFullscreen
         case startCropping
@@ -1188,7 +1189,8 @@ final class MainWindowController: NSWindowController {
             isCropping: cropOverlay.isCropping,
             modifierFlags: event.modifierFlags,
             isFolderBrowserMode: isFolderBrowserMode,
-            isInFullScreen: isInFullScreen
+            isInFullScreen: isInFullScreen,
+            isTextEditing: isTextEditingActive
         ) {
         case .showPrevious:
             navigateToPreviousImage()
@@ -1200,9 +1202,13 @@ final class MainWindowController: NSWindowController {
             requestCloseWindow()
             return true
         case .moveToTrash:
+            cancelCrop(nil)
             confirmUnsavedEditsIfNeeded(for: .movingToTrash) { [weak self] in
                 self?.viewModel.moveCurrentToTrash()
             }
+            return true
+        case .undoMoveToTrash:
+            restoreLastTrashedImage()
             return true
         case .toggleZoom:
             canvas.toggleFitOrActualSize()
@@ -1227,14 +1233,13 @@ final class MainWindowController: NSWindowController {
         }
     }
 
-    private func shouldEndEditing(for event: NSEvent) -> Bool {
-        guard event.keyCode == 53,
-              let window,
-              let responder = window.firstResponder else {
-            return false
-        }
-
+    private var isTextEditingActive: Bool {
+        guard let responder = window?.firstResponder else { return false }
         return responder is NSText || responder is NSTextView
+    }
+
+    private func shouldEndEditing(for event: NSEvent) -> Bool {
+        event.keyCode == 53 && isTextEditingActive
     }
 
     func requestCloseWindow() {
@@ -1254,8 +1259,13 @@ final class MainWindowController: NSWindowController {
         isCropping: Bool = false,
         modifierFlags: NSEvent.ModifierFlags = [],
         isFolderBrowserMode: Bool = false,
-        isInFullScreen: Bool = false
+        isInFullScreen: Bool = false,
+        isTextEditing: Bool = false
     ) -> KeyAction {
+        let relevantModifiers = modifierFlags
+            .intersection(.deviceIndependentFlagsMask)
+            .subtracting([.capsLock, .numericPad, .function])
+
         if keyCode == 13, modifierFlags.contains(.command) {
             return .closeWindow
         }
@@ -1278,6 +1288,17 @@ final class MainWindowController: NSWindowController {
 
         if isFolderBrowserMode {
             return .passThrough
+        }
+
+        if !isTextEditing, relevantModifiers == .control {
+            switch keyCode {
+            case 2:
+                return .moveToTrash
+            case 6:
+                return .undoMoveToTrash
+            default:
+                break
+            }
         }
 
         if isCropping {

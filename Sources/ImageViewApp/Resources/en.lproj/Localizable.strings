@@ -263,7 +263,7 @@
 "help.message" = "Open an image, use the View menu to browse and zoom, and use the Image menu to edit or save changes.";
 "help.searchPlaceholder" = "Search shortcuts and gestures";
 "help.noResults" = "No matching help topics";
-"help.content" = "Open Image — Command-O\nBrowse Folder — Shift-Command-O\nPrevious / Next — ← / → or mouse wheel\nFit / Last Zoom — Space or double-click\nActual Size 100% — Command-0\nFit to Window — Command-9\nZoom — pinch or Control + scroll\nPan when zoomed — two-finger scroll, mouse wheel, or drag\nShow Info — Option-Command-I\nShow Filmstrip — Option-Command-F\nCrop — Command-K\nUndo Edit — Command-Z\nRedo Edit — Shift-Command-Z\nRotate Clockwise / Counterclockwise — Command-] / Command-[\nShow in Finder — Option-Command-R\nMove to Trash — Command-Delete\nClose Window / Quit — Esc or Command-W";
+"help.content" = "Open Image — Command-O\nBrowse Folder — Shift-Command-O\nPrevious / Next — ← / → or mouse wheel\nFit / Last Zoom — Space or double-click\nActual Size 100% — Command-0\nFit to Window — Command-9\nZoom — pinch or Control + scroll\nPan when zoomed — two-finger scroll, mouse wheel, or drag\nShow Info — Option-Command-I\nShow Filmstrip — Option-Command-F\nCrop — Command-K\nUndo Edit — Command-Z\nRedo Edit — Shift-Command-Z\nRotate Clockwise / Counterclockwise — Command-] / Command-[\nShow in Finder — Option-Command-R\nMove to Trash — Control-D, Delete, or Command-Delete\nRestore from Trash — Control-Z\nClose Window / Quit — Esc or Command-W";
 "common.ok" = "OK";
 "editing.history.limitReached" = "Edit history is limited to 20 steps. Save or discard edits to continue.";
 "editing.history.rebuildFailed" = "Could not restore edit history";

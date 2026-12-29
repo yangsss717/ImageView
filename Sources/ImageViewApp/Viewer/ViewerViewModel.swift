@@ -108,41 +108,31 @@ final class ViewerViewModel: ObservableObject {
     private var fullResolutionRequestGeneration: UInt64 = 0
     private var pendingOperations: [EditOperation] = []
     private var redoOperations: [EditOperation] = []
-    private var trashUndoOperation: TrashOperation?
-    private var trashRedoOperation: TrashOperation?
+    private var trashUndoOperations: [TrashOperation] = []
     private var persistedCurrentImage: DecodedImage?
     private var displayedFileVersion: CurrentFileVersion?
     var pendingOperationCountForTesting: Int { pendingOperations.count }
     var redoOperationCountForTesting: Int { redoOperations.count }
-    var canUndo: Bool { !isProcessingImage && (!pendingOperations.isEmpty || trashUndoOperation != nil) }
-    var canRedo: Bool { !isProcessingImage && (!redoOperations.isEmpty || trashRedoOperation != nil) }
+    var trashUndoCountForTesting: Int { trashUndoOperations.count }
+    var canUndo: Bool { !isProcessingImage && !pendingOperations.isEmpty }
+    var canRedo: Bool { !isProcessingImage && !redoOperations.isEmpty }
+    var canUndoMoveToTrash: Bool { !isProcessingImage && !trashUndoOperations.isEmpty }
     var undoMenuTitle: String {
-        if let operation = pendingOperations.last {
-            return String(
-                format: AppStrings.text("menu.edit.undoNamed"),
-                Self.localizedName(for: operation)
-            )
-        }
-        guard trashUndoOperation != nil else { return AppStrings.text("menu.edit.undo") }
+        guard let operation = pendingOperations.last else { return AppStrings.text("menu.edit.undo") }
         return String(
             format: AppStrings.text("menu.edit.undoNamed"),
-            AppStrings.text("editing.operation.moveToTrash")
+            Self.localizedName(for: operation)
         )
     }
     var redoMenuTitle: String {
-        if let operation = redoOperations.last {
-            return String(
-                format: AppStrings.text("menu.edit.redoNamed"),
-                Self.localizedName(for: operation)
-            )
-        }
-        guard trashRedoOperation != nil else { return AppStrings.text("menu.edit.redo") }
+        guard let operation = redoOperations.last else { return AppStrings.text("menu.edit.redo") }
         return String(
             format: AppStrings.text("menu.edit.redoNamed"),
-            AppStrings.text("editing.operation.moveToTrash")
+            Self.localizedName(for: operation)
         )
     }
     static let maximumEditHistoryCount = 20
+    static let maximumTrashUndoHistoryCount = 20
     static let defaultFullResolutionRequestDelay: Duration = .milliseconds(200)
     var cacheIdentityForTesting: ObjectIdentifier { ObjectIdentifier(cache) }
 
@@ -499,12 +489,16 @@ final class ViewerViewModel: ObservableObject {
             let files = try moveFilesToTrash(originalURLs: physicalFileURLs(for: item))
             navigationState?.removeCurrent()
             let navigationStateAfter = navigationState?.currentItem == nil ? nil : navigationState
-            trashUndoOperation = TrashOperation(
-                navigationStateBefore: navigationStateBefore,
-                navigationStateAfter: navigationStateAfter,
-                files: files
+            trashUndoOperations.append(
+                TrashOperation(
+                    navigationStateBefore: navigationStateBefore,
+                    navigationStateAfter: navigationStateAfter,
+                    files: files
+                )
             )
-            trashRedoOperation = nil
+            if trashUndoOperations.count > Self.maximumTrashUndoHistoryCount {
+                trashUndoOperations.removeFirst(trashUndoOperations.count - Self.maximumTrashUndoHistoryCount)
+            }
             if navigationState?.currentItem == nil {
                 navigationState = nil
                 currentImage = nil
@@ -625,7 +619,6 @@ final class ViewerViewModel: ObservableObject {
             }
             pendingOperations.append(operation)
             redoOperations.removeAll()
-            trashRedoOperation = nil
             hasUnsavedEdits = true
             errorMessage = nil
             updateDisplayTitle()
@@ -637,48 +630,35 @@ final class ViewerViewModel: ObservableObject {
 
     @discardableResult
     func undoEdit() async -> Bool {
-        guard !isProcessingImage else { return false }
-        if let operation = pendingOperations.last {
-            let remaining = Array(pendingOperations.dropLast())
-            guard await rebuildEditedImageFromHistory(remaining) else { return false }
-            pendingOperations = remaining
-            redoOperations.append(operation)
-            return true
-        }
-        guard var operation = trashUndoOperation else { return false }
-        do {
-            try restoreFilesFromTrash(&operation.files)
-            trashUndoOperation = nil
-            trashRedoOperation = operation
-            displayNavigationState(operation.navigationStateBefore)
-            return true
-        } catch {
-            errorMessage = AppStrings.text("fileOperation.restoreFromTrashFailed")
-            return false
-        }
+        guard !isProcessingImage, let operation = pendingOperations.last else { return false }
+        let remaining = Array(pendingOperations.dropLast())
+        guard await rebuildEditedImageFromHistory(remaining) else { return false }
+        pendingOperations = remaining
+        redoOperations.append(operation)
+        return true
     }
 
     @discardableResult
     func redoEdit() async -> Bool {
-        guard !isProcessingImage else { return false }
-        if let operation = redoOperations.last {
-            let updated = pendingOperations + [operation]
-            guard await rebuildEditedImageFromHistory(updated) else { return false }
-            pendingOperations = updated
-            redoOperations.removeLast()
-            return true
-        }
-        guard var operation = trashRedoOperation else { return false }
+        guard !isProcessingImage, let operation = redoOperations.last else { return false }
+        let updated = pendingOperations + [operation]
+        guard await rebuildEditedImageFromHistory(updated) else { return false }
+        pendingOperations = updated
+        redoOperations.removeLast()
+        return true
+    }
+
+    @discardableResult
+    func undoMoveToTrash() -> Bool {
+        guard !isProcessingImage, var operation = trashUndoOperations.last else { return false }
         do {
-            operation.files = try moveFilesToTrash(
-                originalURLs: operation.files.map(\.originalURL)
-            )
-            trashRedoOperation = nil
-            trashUndoOperation = operation
-            displayNavigationState(operation.navigationStateAfter)
+            try restoreFilesFromTrash(&operation.files)
+            trashUndoOperations.removeLast()
+            displayNavigationState(operation.navigationStateBefore)
             return true
         } catch {
-            errorMessage = AppStrings.text("fileOperation.moveToTrashFailed")
+            trashUndoOperations[trashUndoOperations.count - 1] = operation
+            errorMessage = AppStrings.text("fileOperation.restoreFromTrashFailed")
             return false
         }
     }
