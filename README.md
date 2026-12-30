@@ -99,12 +99,6 @@ scripts/run-memory-benchmarks.sh
 - [性能优化记录](docs/engineering/performance-optimization.md)
 - [内存基准示例](docs/assets/performance/memory-baseline-2026-07-15-113013.md)
 
-## Support
-
-ImageView is open source and free to use. If it helps you, you can support the project via Alipay:
-
-<img src="docs/assets/alipay-qr.jpg" alt="Alipay donation QR code" width="220">
-
 ## 开源许可
 
 本项目基于 [MIT License](LICENSE) 开源。
