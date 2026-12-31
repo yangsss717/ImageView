@@ -11,9 +11,12 @@ final class PreferencesWindowController: NSWindowController {
 
     private let showsFilmstripButton = NSButton()
     private let showsInspectorButton = NSButton()
+    private let showsPageControlsButton = NSButton()
     private let confirmsDeleteButton = NSButton()
     private let navigationTransitionsButton = NSButton()
     private let continuousReadingButton = NSButton()
+    private let floatingPanelOpacitySlider = NSSlider()
+    private let floatingPanelOpacityValueLabel = NSTextField(labelWithString: "")
     private let readingDirectionPopUpButton = NSPopUpButton()
     private let resetUsageHintButton = NSButton()
     private let rowsStack = NSStackView()
@@ -76,9 +79,29 @@ final class PreferencesWindowController: NSWindowController {
         guard let window else { return }
         configureGeneralButton(showsFilmstripButton, key: "settings.general.showsFilmstrip", identifier: "settings.showsFilmstrip")
         configureGeneralButton(showsInspectorButton, key: "settings.general.showsInspector", identifier: "settings.showsInspector")
+        configureGeneralButton(showsPageControlsButton, key: "settings.general.showsPageControls", identifier: "settings.showsPageControls")
         configureGeneralButton(confirmsDeleteButton, key: "settings.general.confirmsDelete", identifier: "settings.confirmsDelete")
         configureGeneralButton(navigationTransitionsButton, key: "settings.general.navigationTransitions", identifier: "settings.navigationTransitions")
         configureGeneralButton(continuousReadingButton, key: "settings.general.continuousReading", identifier: "settings.continuousReading")
+        let opacityLabel = NSTextField(labelWithString: text("settings.general.floatingPanelOpacity"))
+        floatingPanelOpacitySlider.minValue = AppSettings.minimumFloatingPanelOpacity
+        floatingPanelOpacitySlider.maxValue = AppSettings.maximumFloatingPanelOpacity
+        floatingPanelOpacitySlider.isContinuous = true
+        floatingPanelOpacitySlider.identifier = NSUserInterfaceItemIdentifier("settings.floatingPanelOpacity")
+        floatingPanelOpacitySlider.target = self
+        floatingPanelOpacitySlider.action = #selector(changeFloatingPanelOpacity(_:))
+        floatingPanelOpacitySlider.translatesAutoresizingMaskIntoConstraints = false
+        floatingPanelOpacitySlider.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        floatingPanelOpacityValueLabel.identifier = NSUserInterfaceItemIdentifier("settings.floatingPanelOpacityValue")
+        floatingPanelOpacityValueLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        floatingPanelOpacityValueLabel.textColor = .secondaryLabelColor
+        floatingPanelOpacityValueLabel.alignment = .right
+        floatingPanelOpacityValueLabel.translatesAutoresizingMaskIntoConstraints = false
+        floatingPanelOpacityValueLabel.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        let opacityRow = NSStackView(views: [opacityLabel, floatingPanelOpacitySlider, floatingPanelOpacityValueLabel])
+        opacityRow.orientation = .horizontal
+        opacityRow.alignment = .centerY
+        opacityRow.spacing = 8
         let readingDirectionLabel = NSTextField(labelWithString: text("settings.general.readingDirection"))
         readingDirectionPopUpButton.addItem(withTitle: text("settings.general.readingDirection.leftToRight"))
         readingDirectionPopUpButton.lastItem?.representedObject = ReadingDirection.leftToRight.rawValue
@@ -92,13 +115,13 @@ final class PreferencesWindowController: NSWindowController {
         readingDirectionRow.alignment = .centerY
         readingDirectionRow.spacing = 8
         let generalStack = NSStackView(views: [
-            showsFilmstripButton, showsInspectorButton,
+            showsFilmstripButton, showsInspectorButton, showsPageControlsButton,
             confirmsDeleteButton, navigationTransitionsButton, continuousReadingButton,
-            readingDirectionRow, resetUsageHintButton
+            opacityRow, readingDirectionRow, resetUsageHintButton
         ])
         generalStack.orientation = .vertical
         generalStack.alignment = .leading
-        generalStack.spacing = 8
+        generalStack.spacing = 6
 
         let separator = NSBox()
         separator.boxType = .separator
@@ -166,6 +189,8 @@ final class PreferencesWindowController: NSWindowController {
         showsFilmstripButton.action = #selector(toggleShowsFilmstrip(_:))
         showsInspectorButton.target = self
         showsInspectorButton.action = #selector(toggleShowsInspector(_:))
+        showsPageControlsButton.target = self
+        showsPageControlsButton.action = #selector(toggleShowsPageControls(_:))
         confirmsDeleteButton.target = self
         confirmsDeleteButton.action = #selector(toggleConfirmsDelete(_:))
         navigationTransitionsButton.target = self
@@ -317,9 +342,12 @@ final class PreferencesWindowController: NSWindowController {
     private func syncGeneralControls() {
         showsFilmstripButton.state = settings.showsFilmstrip ? .on : .off
         showsInspectorButton.state = settings.showsInspector ? .on : .off
+        showsPageControlsButton.state = settings.showsPageControls ? .on : .off
         confirmsDeleteButton.state = settings.confirmsDelete ? .on : .off
         navigationTransitionsButton.state = settings.animatesNavigationTransitions ? .on : .off
         continuousReadingButton.state = settings.usesContinuousReading ? .on : .off
+        floatingPanelOpacitySlider.doubleValue = settings.floatingPanelOpacity
+        floatingPanelOpacityValueLabel.stringValue = "\(Int((settings.floatingPanelOpacity * 100).rounded()))%"
         readingDirectionPopUpButton.selectItem(withTitle: text(
             settings.readingDirection == .leftToRight
                 ? "settings.general.readingDirection.leftToRight"
@@ -355,6 +383,11 @@ final class PreferencesWindowController: NSWindowController {
 
     @objc private func toggleShowsFilmstrip(_ sender: NSButton) { settings.showsFilmstrip = sender.state == .on }
     @objc private func toggleShowsInspector(_ sender: NSButton) { settings.showsInspector = sender.state == .on }
+    @objc private func toggleShowsPageControls(_ sender: NSButton) { settings.showsPageControls = sender.state == .on }
+    @objc private func changeFloatingPanelOpacity(_ sender: NSSlider) {
+        settings.floatingPanelOpacity = sender.doubleValue
+        floatingPanelOpacityValueLabel.stringValue = "\(Int((settings.floatingPanelOpacity * 100).rounded()))%"
+    }
     @objc private func toggleConfirmsDelete(_ sender: NSButton) { settings.confirmsDelete = sender.state == .on }
     @objc private func toggleNavigationTransitions(_ sender: NSButton) { settings.animatesNavigationTransitions = sender.state == .on }
     @objc private func toggleContinuousReading(_ sender: NSButton) { settings.usesContinuousReading = sender.state == .on }

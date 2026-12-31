@@ -12,6 +12,8 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertFalse(settings.showsDirectoryTree)
         XCTAssertFalse(settings.isDirectoryTreeDocked)
         XCTAssertEqual(settings.directoryTreeWidth, AppSettings.defaultDirectoryTreeWidth)
+        XCTAssertEqual(settings.floatingPanelOpacity, AppSettings.defaultFloatingPanelOpacity, accuracy: 0.001)
+        XCTAssertTrue(settings.showsPageControls)
         XCTAssertTrue(settings.confirmsDelete)
         XCTAssertTrue(settings.animatesNavigationTransitions)
         XCTAssertEqual(settings.readingDirection, .leftToRight)
@@ -26,6 +28,8 @@ final class AppSettingsTests: XCTestCase {
         first.showsDirectoryTree = true
         first.isDirectoryTreeDocked = true
         first.directoryTreeWidth = 312
+        first.floatingPanelOpacity = 0.45
+        first.showsPageControls = false
         first.confirmsDelete = false
         first.animatesNavigationTransitions = false
         first.readingDirection = .rightToLeft
@@ -37,6 +41,8 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertTrue(second.showsDirectoryTree)
         XCTAssertTrue(second.isDirectoryTreeDocked)
         XCTAssertEqual(second.directoryTreeWidth, 312)
+        XCTAssertEqual(second.floatingPanelOpacity, 0.45, accuracy: 0.001)
+        XCTAssertFalse(second.showsPageControls)
         XCTAssertFalse(second.confirmsDelete)
         XCTAssertFalse(second.animatesNavigationTransitions)
         XCTAssertEqual(second.readingDirection, .rightToLeft)
@@ -70,6 +76,12 @@ final class AppSettingsTests: XCTestCase {
 
         settings.directoryTreeWidth = 999
         XCTAssertEqual(settings.directoryTreeWidth, AppSettings.maximumDirectoryTreeWidth)
+
+        settings.floatingPanelOpacity = -0.5
+        XCTAssertEqual(settings.floatingPanelOpacity, AppSettings.minimumFloatingPanelOpacity, accuracy: 0.001)
+
+        settings.floatingPanelOpacity = 2.0
+        XCTAssertEqual(settings.floatingPanelOpacity, AppSettings.maximumFloatingPanelOpacity, accuracy: 0.001)
     }
 
     private func makeIsolatedDefaults() -> UserDefaults {

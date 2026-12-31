@@ -5,6 +5,7 @@ import SwiftUI
 struct InspectorView: View {
     let metadata: ImageMetadata?
     var isDocked = false
+    var backgroundOpacity: Double = AppSettings.defaultFloatingPanelOpacity
     var onToggleDock: () -> Void = {}
     var onClose: () -> Void = {}
 
@@ -71,7 +72,10 @@ struct InspectorView: View {
             .padding(14)
         }
         .frame(width: 220, alignment: .topLeading)
-        .background(Color(nsColor: MainWindowController.canvasBackgroundColor()))
+        .background(
+            Color(nsColor: MainWindowController.canvasBackgroundColor())
+                .opacity(isDocked ? 1 : AppSettings.clampedFloatingPanelOpacity(backgroundOpacity))
+        )
         .clipShape(RoundedRectangle(cornerRadius: isDocked ? 0 : 8))
     }
 

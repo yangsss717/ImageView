@@ -18,6 +18,9 @@ final class AppSettings: ObservableObject {
     static let defaultDirectoryTreeWidth: CGFloat = 240
     static let minimumDirectoryTreeWidth: CGFloat = 180
     static let maximumDirectoryTreeWidth: CGFloat = 420
+    static let defaultFloatingPanelOpacity: Double = 0.75
+    static let minimumFloatingPanelOpacity: Double = 0
+    static let maximumFloatingPanelOpacity: Double = 1
 
     private let defaults: UserDefaults
 
@@ -46,6 +49,21 @@ final class AppSettings: ObservableObject {
             }
             defaults.set(Double(clamped), forKey: Self.directoryTreeWidthKey)
         }
+    }
+
+    @Published var floatingPanelOpacity: Double {
+        didSet {
+            let clamped = Self.clampedFloatingPanelOpacity(floatingPanelOpacity)
+            if clamped != floatingPanelOpacity {
+                floatingPanelOpacity = clamped
+                return
+            }
+            defaults.set(clamped, forKey: Self.floatingPanelOpacityKey)
+        }
+    }
+
+    @Published var showsPageControls: Bool {
+        didSet { defaults.set(showsPageControls, forKey: Self.showsPageControlsKey) }
     }
 
     @Published var confirmsDelete: Bool {
@@ -84,6 +102,13 @@ final class AppSettings: ObservableObject {
         } else {
             directoryTreeWidth = Self.defaultDirectoryTreeWidth
         }
+        if let storedOpacity = defaults.object(forKey: Self.floatingPanelOpacityKey) as? Double,
+           storedOpacity.isFinite {
+            floatingPanelOpacity = Self.clampedFloatingPanelOpacity(storedOpacity)
+        } else {
+            floatingPanelOpacity = Self.defaultFloatingPanelOpacity
+        }
+        showsPageControls = defaults.object(forKey: Self.showsPageControlsKey) as? Bool ?? true
         confirmsDelete = defaults.object(forKey: Self.confirmsDeleteKey) as? Bool ?? true
         animatesNavigationTransitions = defaults.object(forKey: Self.animatesNavigationTransitionsKey) as? Bool ?? true
         usesContinuousReading = defaults.bool(forKey: Self.usesContinuousReadingKey)
@@ -98,6 +123,11 @@ final class AppSettings: ObservableObject {
         guard width.isFinite else { return defaultDirectoryTreeWidth }
         return min(max(width, minimumDirectoryTreeWidth), maximumDirectoryTreeWidth)
     }
+
+    static func clampedFloatingPanelOpacity(_ opacity: Double) -> Double {
+        guard opacity.isFinite else { return defaultFloatingPanelOpacity }
+        return min(max(opacity, minimumFloatingPanelOpacity), maximumFloatingPanelOpacity)
+    }
 }
 
 private extension AppSettings {
@@ -106,6 +136,8 @@ private extension AppSettings {
     static let showsDirectoryTreeKey = "showsDirectoryTree"
     static let isDirectoryTreeDockedKey = "isDirectoryTreeDocked"
     static let directoryTreeWidthKey = "directoryTreeWidth"
+    static let floatingPanelOpacityKey = "floatingPanelOpacity"
+    static let showsPageControlsKey = "showsPageControls"
     static let confirmsDeleteKey = "confirmsDelete"
     static let animatesNavigationTransitionsKey = "animatesNavigationTransitions"
     static let usesContinuousReadingKey = "usesContinuousReading"

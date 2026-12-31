@@ -164,6 +164,35 @@ final class PreferencesWindowControllerTests: XCTestCase {
         XCTAssertEqual(status.stringValue, "设置默认应用被拒绝")
         XCTAssertEqual(status.textColor, .systemRed)
     }
+
+    func testGeneralSettingsExposePageControlsAndFloatingOpacityControls() throws {
+        let suiteName = "PreferencesWindowControllerTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        let settings = AppSettings(defaults: defaults)
+        let controller = PreferencesWindowController(
+            settings: settings,
+            defaultApplicationService: ControllerServiceFake(),
+            applicationURL: { URL(fileURLWithPath: "/Applications/ImageView.app") },
+            bundleResolver: ControllerBundleResolver(),
+            preferredLanguages: ["zh-Hans"]
+        )
+        let content = try XCTUnwrap(controller.window?.contentView)
+
+        let pageControlsButton = try XCTUnwrap(content.viewWithIdentifier("settings.showsPageControls") as? NSButton)
+        XCTAssertEqual(pageControlsButton.title, "显示左右翻页按钮")
+        XCTAssertEqual(pageControlsButton.state, .on)
+        pageControlsButton.performClick(nil)
+        XCTAssertFalse(settings.showsPageControls)
+
+        let opacitySlider = try XCTUnwrap(content.viewWithIdentifier("settings.floatingPanelOpacity") as? NSSlider)
+        let opacityValueLabel = try XCTUnwrap(content.viewWithIdentifier("settings.floatingPanelOpacityValue") as? NSTextField)
+        XCTAssertEqual(opacityValueLabel.stringValue, "75%")
+        opacitySlider.doubleValue = 0.4
+        XCTAssertTrue(NSApplication.shared.sendAction(opacitySlider.action!, to: opacitySlider.target, from: opacitySlider))
+        XCTAssertEqual(settings.floatingPanelOpacity, 0.4, accuracy: 0.001)
+        XCTAssertEqual(opacityValueLabel.stringValue, "40%")
+    }
 }
 
 @MainActor

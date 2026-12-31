@@ -71,6 +71,7 @@
 "menu.view.continuousReading" = "Continuous Reading";
 "menu.view.showInfo" = "Show Info";
 "menu.view.showDirectoryTree" = "Show Directory Tree";
+"menu.view.showPageControls" = "Show Page Navigation Buttons";
 "menu.view.appearance" = "Appearance";
 "menu.view.appearance.system" = "System";
 "menu.view.appearance.light" = "Light";
@@ -180,6 +181,8 @@
 "settings.general.title" = "General";
 "settings.general.showsFilmstrip" = "Show filmstrip";
 "settings.general.showsInspector" = "Show info panel";
+"settings.general.showsPageControls" = "Show page navigation buttons";
+"settings.general.floatingPanelOpacity" = "Floating panel opacity:";
 "settings.general.confirmsDelete" = "Confirm before moving to Trash";
 "settings.general.navigationTransitions" = "Animate image transitions";
 "settings.general.continuousReading" = "Continuous vertical reading";

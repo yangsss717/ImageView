@@ -428,12 +428,13 @@ extension MainWindowController {
             ("menu.view.continuousReading", #selector(toggleContinuousReading(_:))),
             ("menu.view.showInfo", #selector(toggleInspector(_:))),
             ("menu.view.showDirectoryTree", #selector(toggleDirectoryTree(_:))),
+            ("menu.view.showPageControls", #selector(togglePageControls(_:))),
             ("menu.image.saveAs", #selector(saveEditsAs(_:))),
             ("menu.file.reveal", #selector(revealCurrentImageInFinder(_:))),
             ("menu.file.moveToTrash", #selector(moveCurrentImageToTrash(_:)))
         ]
         for (index, command) in commands.enumerated() {
-            if index == 2 || index == 7 || index == 8 { menu.addItem(.separator()) }
+            if index == 2 || index == 8 || index == 9 { menu.addItem(.separator()) }
             let item = NSMenuItem(
                 title: AppStrings.text(command.0),
                 action: command.1,
@@ -470,6 +471,7 @@ extension MainWindowController {
         case #selector(toggleContinuousReading(_:)): return "book.pages"
         case #selector(toggleInspector(_:)): return "info.circle"
         case #selector(toggleDirectoryTree(_:)): return "sidebar.left"
+        case #selector(togglePageControls(_:)): return "chevron.left.chevron.right"
         case #selector(saveEditsAs(_:)): return "square.and.arrow.down"
         case #selector(revealCurrentImageInFinder(_:)): return "folder"
         case #selector(moveCurrentImageToTrash(_:)): return "trash"
@@ -516,6 +518,11 @@ extension MainWindowController: NSMenuItemValidation {
         if menuItem.action == #selector(toggleDirectoryTree(_:)) {
             guard hasDirectoryTreeContext else { return false }
             menuItem.state = settings.showsDirectoryTree ? .on : .off
+            return true
+        }
+        if menuItem.action == #selector(togglePageControls(_:)) {
+            guard !isFolderBrowserMode else { return false }
+            menuItem.state = settings.showsPageControls ? .on : .off
             return true
         }
         if menuItem.action == #selector(toggleContinuousReading(_:)) {

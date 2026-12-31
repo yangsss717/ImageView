@@ -40,6 +40,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let thumbnailCache = NSCache<NSString, NSImage>()
     private var rows: [DirectoryTreeRow] = []
     private var isDocked = false
+    private var backgroundOpacity: Double = AppSettings.defaultFloatingPanelOpacity
     private var canNavigateUp = false
 
     init(
@@ -77,6 +78,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         rootPathTooltip: String?,
         canNavigateUp: Bool,
         isDocked: Bool,
+        backgroundOpacity: Double = AppSettings.defaultFloatingPanelOpacity,
         isRootLoading: Bool,
         rows: [DirectoryTreeRow]
     ) {
@@ -87,8 +89,10 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         self.canNavigateUp = canNavigateUp
         upButton.isEnabled = canNavigateUp
 
-        if self.isDocked != isDocked {
+        let clampedOpacity = AppSettings.clampedFloatingPanelOpacity(backgroundOpacity)
+        if self.isDocked != isDocked || abs(self.backgroundOpacity - clampedOpacity) > 0.001 {
             self.isDocked = isDocked
+            self.backgroundOpacity = clampedOpacity
             updateDockButtonPresentation()
             applyChromeStyle()
         }
@@ -350,8 +354,11 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     private func applyChromeStyle() {
         let cornerRadius: CGFloat = isDocked ? 0 : 8
+        let effectiveAlpha: CGFloat = isDocked ? 1 : CGFloat(backgroundOpacity)
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            self.backgroundView.layer?.backgroundColor = MainWindowController.canvasBackgroundColor().cgColor
+            self.backgroundView.layer?.backgroundColor = MainWindowController.canvasBackgroundColor()
+                .withAlphaComponent(effectiveAlpha)
+                .cgColor
         }
         backgroundView.layer?.cornerRadius = cornerRadius
         backgroundView.layer?.masksToBounds = cornerRadius > 0
@@ -409,6 +416,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     var testingCanNavigateUp: Bool { upButton.isEnabled }
     var testingScrollerStyle: NSScroller.Style { scrollView.scrollerStyle }
     var testingBackgroundColor: CGColor? { backgroundView.layer?.backgroundColor }
+    var testingBackgroundOpacity: Double { isDocked ? 1 : backgroundOpacity }
 
     func testingHasLoadedThumbnail(at index: Int) -> Bool {
         guard rows.indices.contains(index) else { return false }

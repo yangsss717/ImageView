@@ -33,6 +33,7 @@ final class MainWindowController: NSWindowController {
     static let bottomBarInfoSymbolName = "info.circle"
     static let bottomBarTreeSymbolName = "sidebar.left"
     static let bottomBarStatusToInfoSpacing: CGFloat = 8
+    static let directoryTreeHeightRatio: CGFloat = 0.75
     static let filmstripOverlayHeight: CGFloat = 98
     static let overlayAutoHideDelay: TimeInterval = 1.8
     static let overlayFadeOutDuration: TimeInterval = 0.18
@@ -215,7 +216,8 @@ final class MainWindowController: NSWindowController {
     var folderBrowserLeadingConstraint: NSLayoutConstraint!
     var directoryTreeLeadingConstraint: NSLayoutConstraint!
     var directoryTreeTopConstraint: NSLayoutConstraint!
-    var directoryTreeBottomConstraint: NSLayoutConstraint!
+    var directoryTreeHeightConstraint: NSLayoutConstraint!
+    var directoryTreeMaxBottomConstraint: NSLayoutConstraint!
     var directoryTreeWidthConstraint: NSLayoutConstraint!
     var activeDirectoryTreeWidth: CGFloat
     var titleBarHeightConstraint: NSLayoutConstraint!
@@ -473,8 +475,15 @@ final class MainWindowController: NSWindowController {
         folderBrowserLeadingConstraint = folderBrowserView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor)
         directoryTreeLeadingConstraint = directoryTreeView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 16)
         directoryTreeTopConstraint = directoryTreeView.topAnchor.constraint(equalTo: rootView.topAnchor, constant: Self.titleBarHeight + 16)
-        directoryTreeBottomConstraint = directoryTreeView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor, constant: -(Self.bottomBarHeight + 16))
-        directoryTreeBottomConstraint.priority = .init(999)
+        directoryTreeHeightConstraint = directoryTreeView.heightAnchor.constraint(
+            equalToConstant: floor((760 - Self.titleBarHeight - Self.bottomBarHeight) * Self.directoryTreeHeightRatio)
+        )
+        directoryTreeHeightConstraint.priority = .init(999)
+        directoryTreeMaxBottomConstraint = directoryTreeView.bottomAnchor.constraint(
+            lessThanOrEqualTo: rootView.bottomAnchor,
+            constant: -(Self.bottomBarHeight + 16)
+        )
+        directoryTreeMaxBottomConstraint.priority = .init(999)
         directoryTreeWidthConstraint = directoryTreeView.widthAnchor.constraint(equalToConstant: activeDirectoryTreeWidth)
         titleBarHeightConstraint = titleBarView.heightAnchor.constraint(equalToConstant: Self.titleBarHeight)
         bottomBarHeightConstraint = bottomBarView.heightAnchor.constraint(equalToConstant: Self.bottomBarHeight)
@@ -515,7 +524,8 @@ final class MainWindowController: NSWindowController {
             folderBrowserView.bottomAnchor.constraint(equalTo: bottomBarView.topAnchor),
             directoryTreeLeadingConstraint,
             directoryTreeTopConstraint,
-            directoryTreeBottomConstraint,
+            directoryTreeHeightConstraint,
+            directoryTreeMaxBottomConstraint,
             directoryTreeWidthConstraint,
             emptyStateView.centerXAnchor.constraint(equalTo: canvas.centerXAnchor),
             emptyStateView.centerYAnchor.constraint(equalTo: canvas.centerYAnchor),
@@ -872,6 +882,7 @@ final class MainWindowController: NSWindowController {
                     nextEnabled: availability.next
                 )
                 if Self.shouldDisplayPageControls(
+                    isEnabled: self.settings.showsPageControls,
                     itemCount: state?.items.count ?? 0,
                     isCropping: self.cropOverlay.isCropping
                 ) {
@@ -948,6 +959,15 @@ final class MainWindowController: NSWindowController {
     @objc func toggleDirectoryTree(_ sender: Any?) {
         settings.showsDirectoryTree.toggle()
         applyDirectoryTreeSettings()
+    }
+
+    @objc func togglePageControls(_ sender: Any?) {
+        settings.showsPageControls.toggle()
+        if settings.showsPageControls {
+            revealPageControls()
+        } else {
+            hidePageControls(immediately: true)
+        }
     }
 
     @objc func toggleContinuousReading(_ sender: Any?) {
@@ -1508,6 +1528,10 @@ final class MainWindowController: NSWindowController {
         if !settings.showsFilmstrip {
             hideFilmstripOverlay(immediately: true)
         }
+        if !settings.showsPageControls {
+            hidePageControls(immediately: true)
+        }
+        updateInspector(metadata: viewModel.currentMetadata)
         inspectorView.isHidden = !Self.shouldDisplayInspector(
             isEnabled: settings.showsInspector,
             hasCurrentImage: viewModel.currentImage != nil
@@ -1926,8 +1950,9 @@ final class MainWindowController: NSWindowController {
     var canvasLeadingInsetForTesting: CGFloat { canvasLeadingConstraint.constant }
     var folderBrowserLeadingInsetForTesting: CGFloat { folderBrowserLeadingConstraint.constant }
     var directoryTreeWidthForTesting: CGFloat { directoryTreeWidthConstraint.constant }
+    var directoryTreeHeightForTesting: CGFloat { directoryTreeHeightConstraint.constant }
     var directoryTreeTopInsetForTesting: CGFloat { directoryTreeTopConstraint.constant }
-    var directoryTreeBottomInsetForTesting: CGFloat { -directoryTreeBottomConstraint.constant }
+    var directoryTreeBottomInsetForTesting: CGFloat { -directoryTreeMaxBottomConstraint.constant }
     var hasLoadedImageForTesting: Bool { viewModel.currentImage != nil }
     var canEditCurrentImageForTesting: Bool { viewModel.canEditCurrentImage }
     var hasUnsavedEditsForTesting: Bool { viewModel.hasUnsavedEdits }
@@ -2138,8 +2163,12 @@ final class MainWindowController: NSWindowController {
         isEnabled && !pointerIsOverOverlay
     }
 
-    static func shouldDisplayPageControls(itemCount: Int, isCropping: Bool) -> Bool {
-        itemCount > 1 && !isCropping
+    static func shouldDisplayPageControls(
+        isEnabled: Bool = true,
+        itemCount: Int,
+        isCropping: Bool
+    ) -> Bool {
+        isEnabled && itemCount > 1 && !isCropping
     }
 
     static func pageControlAvailability(

@@ -2714,9 +2714,31 @@ final class MainWindowControllerTests: XCTestCase {
         XCTAssertEqual(controller.directoryTreeViewForTesting.testingScrollerStyle, .overlay)
         var expectedBackgroundColor: CGColor?
         controller.directoryTreeViewForTesting.effectiveAppearance.performAsCurrentDrawingAppearance {
-            expectedBackgroundColor = MainWindowController.canvasBackgroundColor().cgColor
+            expectedBackgroundColor = MainWindowController.canvasBackgroundColor()
+                .withAlphaComponent(CGFloat(settings.floatingPanelOpacity))
+                .cgColor
         }
         XCTAssertEqual(controller.directoryTreeViewForTesting.testingBackgroundColor, expectedBackgroundColor)
+        XCTAssertEqual(
+            controller.directoryTreeViewForTesting.testingBackgroundOpacity,
+            AppSettings.defaultFloatingPanelOpacity,
+            accuracy: 0.001
+        )
+        let availableHeight = max(
+            200,
+            controller.rootView.bounds.height - MainWindowController.titleBarHeight - MainWindowController.bottomBarHeight
+        )
+        XCTAssertEqual(
+            controller.directoryTreeHeightForTesting,
+            floor(availableHeight * MainWindowController.directoryTreeHeightRatio),
+            accuracy: 1
+        )
+
+        // Updating floating panel opacity updates both floating panels immediately.
+        settings.floatingPanelOpacity = 0.4
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(controller.directoryTreeViewForTesting.testingBackgroundOpacity, 0.4, accuracy: 0.001)
+        XCTAssertEqual(controller.inspectorView.rootView.backgroundOpacity, 0.4, accuracy: 0.001)
         for _ in 0..<100 where !controller.directoryTreeViewForTesting.testingHasLoadedThumbnail(at: 1) {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -2900,6 +2922,50 @@ final class MainWindowControllerTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(controller.directoryTreeViewForTesting.testingRowCount, 2)
+    }
+
+    func testPageNavigationControlsCanBeHiddenViaSettingAndMenuToggle() async throws {
+        XCTAssertFalse(MainWindowController.shouldDisplayPageControls(isEnabled: false, itemCount: 5, isCropping: false))
+        XCTAssertTrue(MainWindowController.shouldDisplayPageControls(isEnabled: true, itemCount: 5, isCropping: false))
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = root.appendingPathComponent("1.png")
+        let second = root.appendingPathComponent("2.png")
+        try writeTestPNG(to: first)
+        try writeTestPNG(to: second)
+
+        let settings = AppSettings(defaults: makeIsolatedDefaults())
+        let controller = MainWindowController(settings: settings)
+        controller.open(url: first)
+        for _ in 0..<100 where controller.viewerNavigationURLsForTesting.count < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        controller.handlePointerMovedForTesting(at: NSPoint(x: 200, y: 200))
+        XCTAssertTrue(controller.isPageControlsVisibleForTesting)
+
+        let menuItem = NSMenuItem(
+            title: "Show Page Navigation Buttons",
+            action: #selector(MainWindowController.togglePageControls(_:)),
+            keyEquivalent: ""
+        )
+        XCTAssertTrue(controller.validateMenuItem(menuItem))
+        XCTAssertEqual(menuItem.state, .on)
+
+        controller.togglePageControls(nil)
+        XCTAssertFalse(settings.showsPageControls)
+        XCTAssertFalse(controller.isPageControlsVisibleForTesting)
+        XCTAssertTrue(controller.validateMenuItem(menuItem))
+        XCTAssertEqual(menuItem.state, .off)
+
+        controller.handlePointerMovedForTesting(at: NSPoint(x: 250, y: 250))
+        XCTAssertFalse(controller.isPageControlsVisibleForTesting)
+
+        controller.togglePageControls(nil)
+        XCTAssertTrue(settings.showsPageControls)
+        XCTAssertTrue(controller.isPageControlsVisibleForTesting)
     }
 
     private func writeTestPNG(to url: URL) throws {

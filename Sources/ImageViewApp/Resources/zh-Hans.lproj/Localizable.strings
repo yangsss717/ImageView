@@ -71,6 +71,7 @@
 "menu.view.continuousReading" = "连续阅读";
 "menu.view.showInfo" = "显示信息";
 "menu.view.showDirectoryTree" = "显示目录树";
+"menu.view.showPageControls" = "显示左右翻页按钮";
 "menu.view.appearance" = "外观";
 "menu.view.appearance.system" = "跟随系统";
 "menu.view.appearance.light" = "浅色";
@@ -180,6 +181,8 @@
 "settings.general.title" = "通用";
 "settings.general.showsFilmstrip" = "显示胶片预览";
 "settings.general.showsInspector" = "显示信息面板";
+"settings.general.showsPageControls" = "显示左右翻页按钮";
+"settings.general.floatingPanelOpacity" = "浮层背景不透明度：";
 "settings.general.confirmsDelete" = "移到废纸篓前确认";
 "settings.general.navigationTransitions" = "使用图像切换动画";
 "settings.general.continuousReading" = "连续纵向阅读";

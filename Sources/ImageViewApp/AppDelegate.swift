@@ -322,6 +322,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let toggleDirectoryTreeMenuItem = NSMenuItem(title: text("menu.view.showDirectoryTree"), action: #selector(MainWindowController.toggleDirectoryTree(_:)), keyEquivalent: "t")
         toggleDirectoryTreeMenuItem.keyEquivalentModifierMask = [.command, .option]
         viewMenu.addItem(toggleDirectoryTreeMenuItem)
+
+        let togglePageControlsMenuItem = NSMenuItem(title: text("menu.view.showPageControls"), action: #selector(MainWindowController.togglePageControls(_:)), keyEquivalent: "")
+        viewMenu.addItem(togglePageControlsMenuItem)
         viewMenu.addItem(.separator())
 
         let appearanceMenuItem = NSMenuItem(title: text("menu.view.appearance"), action: nil, keyEquivalent: "")
@@ -632,7 +635,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                MainWindowController.menuCommand(for: action) != nil ||
                action == #selector(MainWindowController.toggleFilmstrip(_:)) ||
                action == #selector(MainWindowController.toggleInspector(_:)) ||
-               action == #selector(MainWindowController.toggleDirectoryTree(_:)) {
+               action == #selector(MainWindowController.toggleDirectoryTree(_:)) ||
+               action == #selector(MainWindowController.togglePageControls(_:)) {
                 item.target = target
             }
             connectControllerActions(in: item.submenu, target: target)

@@ -47,6 +47,7 @@ extension MainWindowController {
         inspectorView.rootView = InspectorView(
             metadata: metadata,
             isDocked: isInspectorDocked,
+            backgroundOpacity: settings.floatingPanelOpacity,
             onToggleDock: { [weak self] in self?.toggleInspectorDock() },
             onClose: { [weak self] in self?.settings.showsInspector = false }
         )
@@ -97,6 +98,7 @@ extension MainWindowController {
             rootPathTooltip: resolvedRootURL?.path,
             canNavigateUp: DirectoryTreeViewModel.canNavigateUp(from: resolvedRootURL),
             isDocked: settings.isDirectoryTreeDocked,
+            backgroundOpacity: settings.floatingPanelOpacity,
             isRootLoading: isRootLoading ?? directoryTreeViewModel.isRootLoading,
             rows: rows ?? directoryTreeViewModel.rows
         )
@@ -118,15 +120,18 @@ extension MainWindowController {
 
         let isDocked = settings.isDirectoryTreeDocked
         let reserveDockedSidebar = shouldShow && isDocked
+        let containerHeight = rootView.bounds.height > 0 ? rootView.bounds.height : 760
+        let availableHeight = max(200, containerHeight - Self.titleBarHeight - Self.bottomBarHeight)
+        directoryTreeHeightConstraint?.constant = floor(availableHeight * Self.directoryTreeHeightRatio)
 
         if isDocked {
             directoryTreeLeadingConstraint?.constant = 0
             directoryTreeTopConstraint?.constant = Self.titleBarHeight
-            directoryTreeBottomConstraint?.constant = -Self.bottomBarHeight
+            directoryTreeMaxBottomConstraint?.constant = -Self.bottomBarHeight
         } else {
             directoryTreeLeadingConstraint?.constant = 16
             directoryTreeTopConstraint?.constant = Self.titleBarHeight + 16
-            directoryTreeBottomConstraint?.constant = -(Self.bottomBarHeight + 16)
+            directoryTreeMaxBottomConstraint?.constant = -(Self.bottomBarHeight + 16)
         }
 
         canvasLeadingConstraint?.constant = reserveDockedSidebar ? width : 0
@@ -270,6 +275,7 @@ extension MainWindowController {
 
     func revealPageControls() {
         guard Self.shouldDisplayPageControls(
+            isEnabled: settings.showsPageControls,
             itemCount: viewModel.navigationState?.items.count ?? 0,
             isCropping: cropOverlay.isCropping
         ) else {

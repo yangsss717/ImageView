@@ -518,6 +518,10 @@ final class AppDelegateTests: XCTestCase {
         XCTAssertEqual(treeItem.keyEquivalent, "t")
         XCTAssertEqual(treeItem.keyEquivalentModifierMask, [.command, .option])
         XCTAssertTrue(treeItem.target === controller)
+
+        let pageControlsItem = try XCTUnwrap(viewMenu.item(withTitle: "Show Page Navigation Buttons"))
+        XCTAssertEqual(pageControlsItem.action, #selector(MainWindowController.togglePageControls(_:)))
+        XCTAssertTrue(pageControlsItem.target === controller)
     }
 
     private func makeIsolatedDefaults() -> UserDefaults {
