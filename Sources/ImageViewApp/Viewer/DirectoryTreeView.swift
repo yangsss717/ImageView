@@ -1,10 +1,11 @@
 import AppKit
 import ImageViewCore
+import SwiftUI
 
 @MainActor
 final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private static let rowCellIdentifier = NSUserInterfaceItemIdentifier("DirectoryTreeRowCell")
-    private static let headerHeight: CGFloat = 34
+    private static let headerHeight: CGFloat = 38
     private static let rowHeight: CGFloat = 26
     private static let indentationWidth: CGFloat = 14
     private static let resizeHandleWidth: CGFloat = 6
@@ -21,7 +22,9 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     var onWidthChanged: ((CGFloat) -> Void)?
     var onWidthChangeEnded: ((CGFloat) -> Void)?
 
-    private let backgroundView = NSVisualEffectView()
+    private let backgroundView = PassthroughMaterialBackgroundView(
+        rootView: DirectoryTreeMaterialBackground(cornerRadius: 8)
+    )
     private let headerContainer = NSView()
     private let headerIconView = NSImageView()
     private let headerTitleLabel = NSTextField(labelWithString: "")
@@ -29,7 +32,6 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let refreshButton = NonFocusingToolbarButton()
     private let dockButton = NonFocusingToolbarButton()
     private let closeButton = NonFocusingToolbarButton()
-    private let headerDivider = NSBox()
     private let rightDivider = NSView()
     private let scrollView = NSScrollView()
     private let tableView = NonFocusingTreeTableView()
@@ -38,6 +40,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     private var rows: [DirectoryTreeRow] = []
     private var isDocked = false
+    private var lastAppliedCornerRadius: CGFloat = 8
     private var canNavigateUp = false
 
     override init(frame frameRect: NSRect = .zero) {
@@ -138,15 +141,12 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     // MARK: - Setup
 
     private func buildView() {
-        backgroundView.material = .sidebar
-        backgroundView.blendingMode = .withinWindow
-        backgroundView.state = .active
-        backgroundView.wantsLayer = true
+        backgroundView.sizingOptions = []
         backgroundView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(backgroundView)
 
         headerContainer.translatesAutoresizingMaskIntoConstraints = false
-        backgroundView.addSubview(headerContainer)
+        addSubview(headerContainer)
 
         let folderSymbolConfig = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
         headerIconView.image = NSImage(
@@ -157,7 +157,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         headerIconView.translatesAutoresizingMaskIntoConstraints = false
         headerContainer.addSubview(headerIconView)
 
-        headerTitleLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+        headerTitleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         headerTitleLabel.textColor = .labelColor
         headerTitleLabel.lineBreakMode = .byTruncatingMiddle
         headerTitleLabel.maximumNumberOfLines = 1
@@ -198,10 +198,6 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         actionsStack.translatesAutoresizingMaskIntoConstraints = false
         headerContainer.addSubview(actionsStack)
 
-        headerDivider.boxType = .separator
-        headerDivider.translatesAutoresizingMaskIntoConstraints = false
-        backgroundView.addSubview(headerDivider)
-
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("TreeColumn"))
         column.resizingMask = .autoresizingMask
         tableView.addTableColumn(column)
@@ -236,14 +232,14 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = NSEdgeInsetsZero
         scrollView.translatesAutoresizingMaskIntoConstraints = false
-        backgroundView.addSubview(scrollView)
+        addSubview(scrollView)
 
         loadingIndicator.style = .spinning
         loadingIndicator.controlSize = .small
         loadingIndicator.isDisplayedWhenStopped = false
         loadingIndicator.isHidden = true
         loadingIndicator.translatesAutoresizingMaskIntoConstraints = false
-        backgroundView.addSubview(loadingIndicator)
+        addSubview(loadingIndicator)
 
         rightDivider.wantsLayer = true
         rightDivider.translatesAutoresizingMaskIntoConstraints = false
@@ -266,12 +262,12 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
             backgroundView.topAnchor.constraint(equalTo: topAnchor),
             backgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            headerContainer.leadingAnchor.constraint(equalTo: backgroundView.leadingAnchor),
-            headerContainer.trailingAnchor.constraint(equalTo: backgroundView.trailingAnchor),
-            headerContainer.topAnchor.constraint(equalTo: backgroundView.topAnchor),
+            headerContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            headerContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            headerContainer.topAnchor.constraint(equalTo: topAnchor),
             headerContainer.heightAnchor.constraint(equalToConstant: Self.headerHeight),
 
-            headerIconView.leadingAnchor.constraint(equalTo: headerContainer.leadingAnchor, constant: 10),
+            headerIconView.leadingAnchor.constraint(equalTo: headerContainer.leadingAnchor, constant: 14),
             headerIconView.centerYAnchor.constraint(equalTo: headerContainer.centerYAnchor),
             headerIconView.widthAnchor.constraint(equalToConstant: 14),
             headerIconView.heightAnchor.constraint(equalToConstant: 14),
@@ -280,18 +276,13 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
             headerTitleLabel.centerYAnchor.constraint(equalTo: headerContainer.centerYAnchor),
             headerTitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: actionsStack.leadingAnchor, constant: -6),
 
-            actionsStack.trailingAnchor.constraint(equalTo: headerContainer.trailingAnchor, constant: -6),
+            actionsStack.trailingAnchor.constraint(equalTo: headerContainer.trailingAnchor, constant: -10),
             actionsStack.centerYAnchor.constraint(equalTo: headerContainer.centerYAnchor),
 
-            headerDivider.leadingAnchor.constraint(equalTo: backgroundView.leadingAnchor),
-            headerDivider.trailingAnchor.constraint(equalTo: backgroundView.trailingAnchor),
-            headerDivider.topAnchor.constraint(equalTo: headerContainer.bottomAnchor),
-            headerDivider.heightAnchor.constraint(equalToConstant: 1),
-
-            scrollView.leadingAnchor.constraint(equalTo: backgroundView.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: backgroundView.trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: headerDivider.bottomAnchor, constant: 4),
-            scrollView.bottomAnchor.constraint(equalTo: backgroundView.bottomAnchor, constant: -6),
+            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: headerContainer.bottomAnchor, constant: 2),
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
 
             loadingIndicator.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
             loadingIndicator.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
@@ -343,25 +334,18 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     }
 
     private func applyChromeStyle() {
-        let scale = window?.backingScaleFactor ?? layer?.contentsScale ?? 1
-        let hairline = 1 / max(1, scale)
+        let cornerRadius: CGFloat = isDocked ? 0 : 8
+        if lastAppliedCornerRadius != cornerRadius {
+            lastAppliedCornerRadius = cornerRadius
+            backgroundView.rootView = DirectoryTreeMaterialBackground(cornerRadius: cornerRadius)
+        }
+        layer?.cornerRadius = cornerRadius
+        layer?.masksToBounds = cornerRadius > 0
+        layer?.shadowOpacity = 0
         if isDocked {
-            backgroundView.layer?.cornerRadius = 0
-            backgroundView.layer?.masksToBounds = true
-            backgroundView.layer?.borderWidth = 0
-            backgroundView.layer?.borderColor = nil
-            layer?.shadowOpacity = 0
-            rightDivider.layer?.backgroundColor = NSColor.separatorColor.cgColor
+            rightDivider.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
             rightDivider.isHidden = false
         } else {
-            backgroundView.layer?.cornerRadius = 8
-            backgroundView.layer?.masksToBounds = true
-            backgroundView.layer?.borderWidth = hairline
-            backgroundView.layer?.borderColor = NSColor.separatorColor.cgColor
-            layer?.shadowColor = NSColor.black.withAlphaComponent(0.22).cgColor
-            layer?.shadowOpacity = 1
-            layer?.shadowRadius = 10
-            layer?.shadowOffset = CGSize(width: 0, height: -2)
             rightDivider.isHidden = true
         }
     }
@@ -444,6 +428,23 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     func testingPerformClose() {
         handleClose()
+    }
+}
+
+private struct DirectoryTreeMaterialBackground: View {
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        Rectangle()
+            .fill(.regularMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+    }
+}
+
+@MainActor
+private final class PassthroughMaterialBackgroundView: NSHostingView<DirectoryTreeMaterialBackground> {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
     }
 }
 
