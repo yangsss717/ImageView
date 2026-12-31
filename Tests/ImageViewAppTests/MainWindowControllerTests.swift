@@ -2712,6 +2712,11 @@ final class MainWindowControllerTests: XCTestCase {
         XCTAssertEqual(controller.directoryTreeViewForTesting.testingRowCount, 2)
         XCTAssertTrue(controller.directoryTreeViewForTesting.testingRows[1].isHighlighted)
         XCTAssertEqual(controller.directoryTreeViewForTesting.testingScrollerStyle, .overlay)
+        var expectedBackgroundColor: CGColor?
+        controller.directoryTreeViewForTesting.effectiveAppearance.performAsCurrentDrawingAppearance {
+            expectedBackgroundColor = MainWindowController.canvasBackgroundColor().cgColor
+        }
+        XCTAssertEqual(controller.directoryTreeViewForTesting.testingBackgroundColor, expectedBackgroundColor)
         for _ in 0..<100 where !controller.directoryTreeViewForTesting.testingHasLoadedThumbnail(at: 1) {
             try await Task.sleep(for: .milliseconds(10))
         }

@@ -1,6 +1,5 @@
 import AppKit
 import ImageViewCore
-import SwiftUI
 
 @MainActor
 final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegate {
@@ -24,9 +23,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     var onWidthChanged: ((CGFloat) -> Void)?
     var onWidthChangeEnded: ((CGFloat) -> Void)?
 
-    private let backgroundView = PassthroughMaterialBackgroundView(
-        rootView: DirectoryTreeMaterialBackground(cornerRadius: 8)
-    )
+    private let backgroundView = NSView()
     private let headerContainer = NSView()
     private let headerIconView = NSImageView()
     private let headerTitleLabel = NSTextField(labelWithString: "")
@@ -43,7 +40,6 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let thumbnailCache = NSCache<NSString, NSImage>()
     private var rows: [DirectoryTreeRow] = []
     private var isDocked = false
-    private var lastAppliedCornerRadius: CGFloat = 8
     private var canNavigateUp = false
 
     init(
@@ -168,7 +164,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     // MARK: - Setup
 
     private func buildView() {
-        backgroundView.sizingOptions = []
+        backgroundView.wantsLayer = true
         backgroundView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(backgroundView)
 
@@ -354,10 +350,11 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     private func applyChromeStyle() {
         let cornerRadius: CGFloat = isDocked ? 0 : 8
-        if lastAppliedCornerRadius != cornerRadius {
-            lastAppliedCornerRadius = cornerRadius
-            backgroundView.rootView = DirectoryTreeMaterialBackground(cornerRadius: cornerRadius)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            self.backgroundView.layer?.backgroundColor = MainWindowController.canvasBackgroundColor().cgColor
         }
+        backgroundView.layer?.cornerRadius = cornerRadius
+        backgroundView.layer?.masksToBounds = cornerRadius > 0
         layer?.cornerRadius = cornerRadius
         layer?.masksToBounds = cornerRadius > 0
         layer?.shadowOpacity = 0
@@ -411,6 +408,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     var testingIsDocked: Bool { isDocked }
     var testingCanNavigateUp: Bool { upButton.isEnabled }
     var testingScrollerStyle: NSScroller.Style { scrollView.scrollerStyle }
+    var testingBackgroundColor: CGColor? { backgroundView.layer?.backgroundColor }
 
     func testingHasLoadedThumbnail(at index: Int) -> Bool {
         guard rows.indices.contains(index) else { return false }
@@ -450,23 +448,6 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     func testingPerformClose() {
         handleClose()
-    }
-}
-
-private struct DirectoryTreeMaterialBackground: View {
-    let cornerRadius: CGFloat
-
-    var body: some View {
-        Rectangle()
-            .fill(.regularMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-    }
-}
-
-@MainActor
-private final class PassthroughMaterialBackgroundView: NSHostingView<DirectoryTreeMaterialBackground> {
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        nil
     }
 }
 

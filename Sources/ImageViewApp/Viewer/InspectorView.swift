@@ -71,8 +71,8 @@ struct InspectorView: View {
             .padding(14)
         }
         .frame(width: 220, alignment: .topLeading)
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .background(Color(nsColor: MainWindowController.canvasBackgroundColor()))
+        .clipShape(RoundedRectangle(cornerRadius: isDocked ? 0 : 8))
     }
 
     private func copyableRow(_ label: String, _ value: String) -> some View {
