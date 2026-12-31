@@ -2708,10 +2708,15 @@ final class MainWindowControllerTests: XCTestCase {
         XCTAssertFalse(controller.isDirectoryTreeDockedForTesting)
         XCTAssertEqual(controller.canvasLeadingInsetForTesting, 0)
 
-        // Floating tree renders rows: Album folder first, then 01.png highlighted.
+        // Floating tree renders rows: Album folder first, then 01.png highlighted with a loaded thumbnail.
         XCTAssertEqual(controller.directoryTreeViewForTesting.testingRowCount, 2)
         XCTAssertTrue(controller.directoryTreeViewForTesting.testingRows[1].isHighlighted)
         XCTAssertEqual(controller.directoryTreeViewForTesting.testingScrollerStyle, .overlay)
+        for _ in 0..<100 where !controller.directoryTreeViewForTesting.testingHasLoadedThumbnail(at: 1) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(controller.directoryTreeViewForTesting.testingHasLoadedThumbnail(at: 1))
+        XCTAssertFalse(controller.directoryTreeViewForTesting.testingHasLoadedThumbnail(at: 0))
 
         // Revealing or hiding immersive top/bottom chrome never shifts floating directory tree or inspector vertically.
         let topBeforeReveal = controller.directoryTreeTopInsetForTesting

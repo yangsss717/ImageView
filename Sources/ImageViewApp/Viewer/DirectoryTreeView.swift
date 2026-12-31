@@ -6,7 +6,9 @@ import SwiftUI
 final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private static let rowCellIdentifier = NSUserInterfaceItemIdentifier("DirectoryTreeRowCell")
     private static let headerHeight: CGFloat = 38
-    private static let rowHeight: CGFloat = 26
+    static let rowHeight: CGFloat = 32
+    static let thumbnailSize: CGFloat = 24
+    static let thumbnailDecodeMaxPixelSize: CGFloat = 64
     private static let indentationWidth: CGFloat = 14
     private static let resizeHandleWidth: CGFloat = 6
 
@@ -37,13 +39,22 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let loadingIndicator = NSProgressIndicator()
     private let resizeHandle = SidebarResizeHandleView()
 
+    private let thumbnailProvider: ThumbnailProvider
+    private let thumbnailCache = NSCache<NSString, NSImage>()
     private var rows: [DirectoryTreeRow] = []
     private var isDocked = false
     private var lastAppliedCornerRadius: CGFloat = 8
     private var canNavigateUp = false
 
-    override init(frame frameRect: NSRect = .zero) {
+    init(
+        frame frameRect: NSRect = .zero,
+        thumbnailProvider: ThumbnailProvider = ThumbnailProvider(
+            maxPixelSize: DirectoryTreeView.thumbnailDecodeMaxPixelSize
+        )
+    ) {
+        self.thumbnailProvider = thumbnailProvider
         super.init(frame: frameRect)
+        thumbnailCache.countLimit = 400
         wantsLayer = true
         buildView()
         applyChromeStyle()
@@ -95,8 +106,20 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         }
 
         if self.rows != rows {
+            let previousRows = self.rows
             self.rows = rows
-            tableView.reloadData()
+            if previousRows.count == rows.count,
+               zip(previousRows, rows).allSatisfy({ $0.id == $1.id && $0.depth == $1.depth && $0.kind == $1.kind }) {
+                var changedIndexes = IndexSet()
+                for index in rows.indices where previousRows[index].isHighlighted != rows[index].isHighlighted {
+                    changedIndexes.insert(index)
+                }
+                if !changedIndexes.isEmpty {
+                    tableView.reloadData(forRowIndexes: changedIndexes, columnIndexes: IndexSet(integer: 0))
+                }
+            } else {
+                tableView.reloadData()
+            }
         }
     }
 
@@ -127,7 +150,12 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let item = rows[row]
         let cell = (tableView.makeView(withIdentifier: Self.rowCellIdentifier, owner: self) as? DirectoryTreeRowCellView)
             ?? DirectoryTreeRowCellView(identifier: Self.rowCellIdentifier)
-        cell.configure(with: item, indentationWidth: Self.indentationWidth) { [weak self] url in
+        cell.configure(
+            with: item,
+            indentationWidth: Self.indentationWidth,
+            thumbnailProvider: thumbnailProvider,
+            thumbnailCache: thumbnailCache
+        ) { [weak self] url in
             self?.onToggleDirectoryExpand?(url)
         }
         return cell
@@ -384,6 +412,15 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     var testingCanNavigateUp: Bool { upButton.isEnabled }
     var testingScrollerStyle: NSScroller.Style { scrollView.scrollerStyle }
 
+    func testingHasLoadedThumbnail(at index: Int) -> Bool {
+        guard rows.indices.contains(index) else { return false }
+        tableView.layoutSubtreeIfNeeded()
+        guard let cell = tableView.view(atColumn: 0, row: index, makeIfNecessary: true) as? DirectoryTreeRowCellView else {
+            return false
+        }
+        return cell.testingHasLoadedThumbnail
+    }
+
     func testingClickRow(at index: Int) {
         handleRowSingleClick(at: index)
     }
@@ -503,11 +540,20 @@ private final class DirectoryTreeRowCellView: NSTableCellView {
     private let highlightPill = NSView()
     private let disclosureButton = NonFocusingToolbarButton()
     private let spinner = NSProgressIndicator()
+    private let iconSlot = NSView()
+    private let thumbnailView = NSView()
     private let iconView = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private var leadingConstraint: NSLayoutConstraint!
     private var onToggleDisclosure: ((URL) -> Void)?
     private var directoryURL: URL?
+    private var representedImageCacheKey: String?
+    private var thumbnailRequest: ThumbnailRequest?
+    private weak var thumbnailCache: NSCache<NSString, NSImage>?
+
+    var testingHasLoadedThumbnail: Bool {
+        !thumbnailView.isHidden && thumbnailView.layer?.contents != nil
+    }
 
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
@@ -520,6 +566,16 @@ private final class DirectoryTreeRowCellView: NSTableCellView {
         nil
     }
 
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        cancelThumbnailRequest()
+        representedImageCacheKey = nil
+        directoryURL = nil
+        thumbnailCache = nil
+        thumbnailView.layer?.contents = nil
+        thumbnailView.isHidden = true
+    }
+
     func isPointInsideDisclosureButton(_ locationInWindow: NSPoint) -> Bool {
         guard !disclosureButton.isHidden else { return false }
         let point = disclosureButton.convert(locationInWindow, from: nil)
@@ -529,9 +585,12 @@ private final class DirectoryTreeRowCellView: NSTableCellView {
     func configure(
         with row: DirectoryTreeRow,
         indentationWidth: CGFloat,
+        thumbnailProvider: ThumbnailProvider,
+        thumbnailCache: NSCache<NSString, NSImage>,
         onToggleDisclosure: @escaping (URL) -> Void
     ) {
         self.onToggleDisclosure = onToggleDisclosure
+        self.thumbnailCache = thumbnailCache
         leadingConstraint.constant = 8 + CGFloat(row.depth) * indentationWidth
 
         highlightPill.isHidden = !row.isHighlighted
@@ -539,11 +598,14 @@ private final class DirectoryTreeRowCellView: NSTableCellView {
             highlightPill.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
         }
 
-        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
+        let folderSymbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+        let placeholderSymbolConfig = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
         let chevronConfig = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
 
         switch row.kind {
         case let .directory(url, name, isExpanded, isLoading):
+            cancelThumbnailRequest()
+            representedImageCacheKey = nil
             directoryURL = url
             disclosureButton.isHidden = isLoading
             let chevronSymbol = isExpanded ? "chevron.down" : "chevron.right"
@@ -561,11 +623,13 @@ private final class DirectoryTreeRowCellView: NSTableCellView {
                 spinner.isHidden = true
             }
 
+            thumbnailView.layer?.contents = nil
+            thumbnailView.isHidden = true
             iconView.isHidden = false
             iconView.image = NSImage(
                 systemSymbolName: isExpanded ? "folder.fill" : "folder",
                 accessibilityDescription: nil
-            )?.withSymbolConfiguration(symbolConfig)
+            )?.withSymbolConfiguration(folderSymbolConfig)
             iconView.contentTintColor = row.isHighlighted ? .controlAccentColor : .secondaryLabelColor
 
             label.stringValue = name
@@ -579,12 +643,38 @@ private final class DirectoryTreeRowCellView: NSTableCellView {
             spinner.stopAnimation(nil)
             spinner.isHidden = true
 
-            iconView.isHidden = false
-            iconView.image = NSImage(
-                systemSymbolName: "photo",
-                accessibilityDescription: nil
-            )?.withSymbolConfiguration(symbolConfig)
-            iconView.contentTintColor = row.isHighlighted ? .controlAccentColor : .secondaryLabelColor
+            let cacheKey = Self.thumbnailCacheKey(for: item)
+            thumbnailView.isHidden = false
+            thumbnailView.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.18).cgColor
+
+            if let cachedImage = thumbnailCache.object(forKey: cacheKey as NSString) {
+                cancelThumbnailRequest()
+                representedImageCacheKey = cacheKey
+                thumbnailView.layer?.contents = cachedImage
+                iconView.isHidden = true
+            } else if representedImageCacheKey != cacheKey || thumbnailView.layer?.contents == nil {
+                cancelThumbnailRequest()
+                representedImageCacheKey = cacheKey
+                thumbnailView.layer?.contents = nil
+                iconView.isHidden = false
+                iconView.image = NSImage(
+                    systemSymbolName: "photo",
+                    accessibilityDescription: nil
+                )?.withSymbolConfiguration(placeholderSymbolConfig)
+                iconView.contentTintColor = .tertiaryLabelColor
+
+                thumbnailRequest = thumbnailProvider.loadThumbnail(for: item) { [weak self, cacheKey] result in
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.representedImageCacheKey == cacheKey else { return }
+                        self.thumbnailRequest = nil
+                        if case let .success(image) = result {
+                            self.thumbnailCache?.setObject(image, forKey: cacheKey as NSString)
+                            self.thumbnailView.layer?.contents = image
+                            self.iconView.isHidden = true
+                        }
+                    }
+                }
+            }
 
             label.stringValue = item.displayFilename
             label.font = .systemFont(ofSize: 12, weight: row.isHighlighted ? .semibold : .regular)
@@ -592,10 +682,14 @@ private final class DirectoryTreeRowCellView: NSTableCellView {
             toolTip = item.url.path
 
         case .emptyPlaceholder:
+            cancelThumbnailRequest()
+            representedImageCacheKey = nil
             directoryURL = nil
             disclosureButton.isHidden = true
             spinner.stopAnimation(nil)
             spinner.isHidden = true
+            thumbnailView.layer?.contents = nil
+            thumbnailView.isHidden = true
             iconView.isHidden = true
             label.stringValue = AppStrings.text("directoryTree.emptyFolder")
             label.font = .systemFont(ofSize: 11, weight: .regular)
@@ -603,21 +697,35 @@ private final class DirectoryTreeRowCellView: NSTableCellView {
             toolTip = nil
 
         case let .errorPlaceholder(_, message):
+            cancelThumbnailRequest()
+            representedImageCacheKey = nil
             directoryURL = nil
             disclosureButton.isHidden = true
             spinner.stopAnimation(nil)
             spinner.isHidden = true
+            thumbnailView.layer?.contents = nil
+            thumbnailView.isHidden = true
             iconView.isHidden = false
             iconView.image = NSImage(
                 systemSymbolName: "exclamationmark.triangle",
                 accessibilityDescription: nil
-            )?.withSymbolConfiguration(symbolConfig)
+            )?.withSymbolConfiguration(folderSymbolConfig)
             iconView.contentTintColor = .secondaryLabelColor
             label.stringValue = message
             label.font = .systemFont(ofSize: 11, weight: .regular)
             label.textColor = .secondaryLabelColor
             toolTip = message
         }
+    }
+
+    private func cancelThumbnailRequest() {
+        thumbnailRequest?.cancel()
+        thumbnailRequest = nil
+    }
+
+    private static func thumbnailCacheKey(for item: ImageItem) -> String {
+        let path = DirectoryTreeScanner.canonicalPath(for: item.url)
+        return "\(path)|\(item.fileSize)|\(item.contentModificationDate.timeIntervalSinceReferenceDate)"
     }
 
     private func buildView() {
@@ -642,9 +750,20 @@ private final class DirectoryTreeRowCellView: NSTableCellView {
         spinner.translatesAutoresizingMaskIntoConstraints = false
         addSubview(spinner)
 
+        iconSlot.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(iconSlot)
+
+        thumbnailView.wantsLayer = true
+        thumbnailView.layer?.cornerRadius = 4
+        thumbnailView.layer?.masksToBounds = true
+        thumbnailView.layer?.contentsGravity = .resizeAspectFill
+        thumbnailView.isHidden = true
+        thumbnailView.translatesAutoresizingMaskIntoConstraints = false
+        iconSlot.addSubview(thumbnailView)
+
         iconView.imageScaling = .scaleProportionallyDown
         iconView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(iconView)
+        iconSlot.addSubview(iconView)
 
         label.lineBreakMode = .byTruncatingTail
         label.maximumNumberOfLines = 1
@@ -667,12 +786,22 @@ private final class DirectoryTreeRowCellView: NSTableCellView {
             spinner.centerXAnchor.constraint(equalTo: disclosureButton.centerXAnchor),
             spinner.centerYAnchor.constraint(equalTo: disclosureButton.centerYAnchor),
 
-            iconView.leadingAnchor.constraint(equalTo: disclosureButton.trailingAnchor, constant: 2),
-            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 14),
-            iconView.heightAnchor.constraint(equalToConstant: 14),
+            iconSlot.leadingAnchor.constraint(equalTo: disclosureButton.trailingAnchor, constant: 2),
+            iconSlot.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconSlot.widthAnchor.constraint(equalToConstant: DirectoryTreeView.thumbnailSize),
+            iconSlot.heightAnchor.constraint(equalToConstant: DirectoryTreeView.thumbnailSize),
 
-            label.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 6),
+            thumbnailView.leadingAnchor.constraint(equalTo: iconSlot.leadingAnchor),
+            thumbnailView.trailingAnchor.constraint(equalTo: iconSlot.trailingAnchor),
+            thumbnailView.topAnchor.constraint(equalTo: iconSlot.topAnchor),
+            thumbnailView.bottomAnchor.constraint(equalTo: iconSlot.bottomAnchor),
+
+            iconView.centerXAnchor.constraint(equalTo: iconSlot.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: iconSlot.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 16),
+            iconView.heightAnchor.constraint(equalToConstant: 16),
+
+            label.leadingAnchor.constraint(equalTo: iconSlot.trailingAnchor, constant: 7),
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             label.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
