@@ -32,8 +32,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let refreshButton = NonFocusingToolbarButton()
     private let dockButton = NonFocusingToolbarButton()
     private let closeButton = NonFocusingToolbarButton()
-    private let rightDivider = NSView()
-    private let scrollView = NSScrollView()
+    private let scrollView = OverlayScrollView()
     private let tableView = NonFocusingTreeTableView()
     private let loadingIndicator = NSProgressIndicator()
     private let resizeHandle = SidebarResizeHandleView()
@@ -224,6 +223,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         }
 
         scrollView.documentView = tableView
+        scrollView.scrollerStyle = .overlay
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
@@ -240,10 +240,6 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         loadingIndicator.isHidden = true
         loadingIndicator.translatesAutoresizingMaskIntoConstraints = false
         addSubview(loadingIndicator)
-
-        rightDivider.wantsLayer = true
-        rightDivider.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(rightDivider)
 
         resizeHandle.translatesAutoresizingMaskIntoConstraints = false
         resizeHandle.onDragDelta = { [weak self] deltaX in
@@ -286,11 +282,6 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
             loadingIndicator.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
             loadingIndicator.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
-
-            rightDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
-            rightDivider.topAnchor.constraint(equalTo: topAnchor),
-            rightDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
-            rightDivider.widthAnchor.constraint(equalToConstant: 1),
 
             resizeHandle.trailingAnchor.constraint(equalTo: trailingAnchor),
             resizeHandle.topAnchor.constraint(equalTo: topAnchor),
@@ -342,12 +333,6 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         layer?.cornerRadius = cornerRadius
         layer?.masksToBounds = cornerRadius > 0
         layer?.shadowOpacity = 0
-        if isDocked {
-            rightDivider.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
-            rightDivider.isHidden = false
-        } else {
-            rightDivider.isHidden = true
-        }
     }
 
     private func handleRowSingleClick(at index: Int) {
@@ -397,7 +382,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
     var testingRows: [DirectoryTreeRow] { rows }
     var testingIsDocked: Bool { isDocked }
     var testingCanNavigateUp: Bool { upButton.isEnabled }
-    var testingHasRightDividerVisible: Bool { !rightDivider.isHidden }
+    var testingScrollerStyle: NSScroller.Style { scrollView.scrollerStyle }
 
     func testingClickRow(at index: Int) {
         handleRowSingleClick(at: index)
@@ -445,6 +430,29 @@ private struct DirectoryTreeMaterialBackground: View {
 private final class PassthroughMaterialBackgroundView: NSHostingView<DirectoryTreeMaterialBackground> {
     override func hitTest(_ point: NSPoint) -> NSView? {
         nil
+    }
+}
+
+@MainActor
+private final class OverlayScrollView: NSScrollView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        super.scrollerStyle = .overlay
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        super.scrollerStyle = .overlay
+    }
+
+    override var scrollerStyle: NSScroller.Style {
+        get { .overlay }
+        set { super.scrollerStyle = .overlay }
+    }
+
+    override func tile() {
+        super.scrollerStyle = .overlay
+        super.tile()
     }
 }
 
