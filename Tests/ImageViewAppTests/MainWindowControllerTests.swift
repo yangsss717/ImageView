@@ -2712,6 +2712,23 @@ final class MainWindowControllerTests: XCTestCase {
         XCTAssertEqual(controller.directoryTreeViewForTesting.testingRowCount, 2)
         XCTAssertTrue(controller.directoryTreeViewForTesting.testingRows[1].isHighlighted)
 
+        // Revealing or hiding immersive top/bottom chrome never shifts floating directory tree or inspector vertically.
+        let topBeforeReveal = controller.directoryTreeTopInsetForTesting
+        let bottomBeforeReveal = controller.directoryTreeBottomInsetForTesting
+        XCTAssertEqual(topBeforeReveal, MainWindowController.titleBarHeight + 16)
+        XCTAssertEqual(bottomBeforeReveal, MainWindowController.bottomBarHeight + 16)
+        controller.setFullScreenChromeVisible(false)
+        XCTAssertEqual(controller.directoryTreeTopInsetForTesting, topBeforeReveal)
+        XCTAssertEqual(controller.directoryTreeBottomInsetForTesting, bottomBeforeReveal)
+        controller.setFullScreenChromeVisible(true)
+        XCTAssertEqual(controller.directoryTreeTopInsetForTesting, topBeforeReveal)
+        XCTAssertEqual(controller.directoryTreeBottomInsetForTesting, bottomBeforeReveal)
+        XCTAssertEqual(
+            controller.directoryTreeViewForTesting.frame.maxY,
+            controller.inspectorViewForTesting.frame.maxY,
+            accuracy: 1
+        )
+
         // Dock directory tree and resize width; canvas squeezes by the persisted width.
         controller.directoryTreeViewForTesting.testingPerformToggleDock()
         try await Task.sleep(for: .milliseconds(20))

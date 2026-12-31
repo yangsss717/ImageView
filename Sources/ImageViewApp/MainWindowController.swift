@@ -526,8 +526,8 @@ final class MainWindowController: NSWindowController {
             errorStateView.leadingAnchor.constraint(greaterThanOrEqualTo: canvas.leadingAnchor, constant: 24),
             errorStateView.trailingAnchor.constraint(lessThanOrEqualTo: canvas.trailingAnchor, constant: -24),
             inspectorView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -16),
-            inspectorView.topAnchor.constraint(equalTo: canvas.topAnchor, constant: 16),
-            inspectorView.bottomAnchor.constraint(lessThanOrEqualTo: canvas.bottomAnchor, constant: -16),
+            inspectorView.topAnchor.constraint(equalTo: titleBarView.bottomAnchor, constant: 16),
+            inspectorView.bottomAnchor.constraint(lessThanOrEqualTo: bottomBarView.topAnchor, constant: -16),
             usageHintView.centerXAnchor.constraint(equalTo: canvas.centerXAnchor),
             usageHintView.topAnchor.constraint(equalTo: canvas.topAnchor, constant: 18),
             usageHintView.leadingAnchor.constraint(greaterThanOrEqualTo: canvas.leadingAnchor, constant: 20),
@@ -1926,6 +1926,8 @@ final class MainWindowController: NSWindowController {
     var canvasLeadingInsetForTesting: CGFloat { canvasLeadingConstraint.constant }
     var folderBrowserLeadingInsetForTesting: CGFloat { folderBrowserLeadingConstraint.constant }
     var directoryTreeWidthForTesting: CGFloat { directoryTreeWidthConstraint.constant }
+    var directoryTreeTopInsetForTesting: CGFloat { directoryTreeTopConstraint.constant }
+    var directoryTreeBottomInsetForTesting: CGFloat { -directoryTreeBottomConstraint.constant }
     var hasLoadedImageForTesting: Bool { viewModel.currentImage != nil }
     var canEditCurrentImageForTesting: Bool { viewModel.canEditCurrentImage }
     var hasUnsavedEditsForTesting: Bool { viewModel.hasUnsavedEdits }

@@ -102,6 +102,10 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         guard rows.indices.contains(index) else { return }
         let rowRect = tableView.rect(ofRow: index)
         let visibleRect = scrollView.documentVisibleRect
+        guard visibleRect.height > 0 else {
+            tableView.scrollRowToVisible(index)
+            return
+        }
         guard !visibleRect.contains(rowRect) else { return }
         let centeredOriginY = max(0, rowRect.midY - visibleRect.height / 2)
         let maxOriginY = max(0, tableView.bounds.height - visibleRect.height)
@@ -201,6 +205,7 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("TreeColumn"))
         column.resizingMask = .autoresizingMask
         tableView.addTableColumn(column)
+        tableView.style = .plain
         tableView.headerView = nil
         tableView.rowHeight = Self.rowHeight
         tableView.intercellSpacing = NSSize(width: 0, height: 1)
@@ -228,7 +233,8 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
-        scrollView.contentInsets = NSEdgeInsets(top: 4, left: 0, bottom: 6, right: 0)
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsetsZero
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         backgroundView.addSubview(scrollView)
 
@@ -284,8 +290,8 @@ final class DirectoryTreeView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
             scrollView.leadingAnchor.constraint(equalTo: backgroundView.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: backgroundView.trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: headerDivider.bottomAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: backgroundView.bottomAnchor),
+            scrollView.topAnchor.constraint(equalTo: headerDivider.bottomAnchor, constant: 4),
+            scrollView.bottomAnchor.constraint(equalTo: backgroundView.bottomAnchor, constant: -6),
 
             loadingIndicator.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
             loadingIndicator.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),

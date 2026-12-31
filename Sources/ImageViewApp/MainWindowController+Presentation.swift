@@ -118,16 +118,15 @@ extension MainWindowController {
 
         let isDocked = settings.isDirectoryTreeDocked
         let reserveDockedSidebar = shouldShow && isDocked
-        let chromeVisible = !titleBarView.isHidden
 
         if isDocked {
             directoryTreeLeadingConstraint?.constant = 0
-            directoryTreeTopConstraint?.constant = (isFolderBrowserMode || chromeVisible) ? Self.titleBarHeight : 0
-            directoryTreeBottomConstraint?.constant = (isFolderBrowserMode || chromeVisible) ? -Self.bottomBarHeight : 0
+            directoryTreeTopConstraint?.constant = Self.titleBarHeight
+            directoryTreeBottomConstraint?.constant = -Self.bottomBarHeight
         } else {
             directoryTreeLeadingConstraint?.constant = 16
-            directoryTreeTopConstraint?.constant = (isFolderBrowserMode || chromeVisible) ? (Self.titleBarHeight + 16) : 16
-            directoryTreeBottomConstraint?.constant = (isFolderBrowserMode || chromeVisible) ? -(Self.bottomBarHeight + 16) : -16
+            directoryTreeTopConstraint?.constant = Self.titleBarHeight + 16
+            directoryTreeBottomConstraint?.constant = -(Self.bottomBarHeight + 16)
         }
 
         canvasLeadingConstraint?.constant = reserveDockedSidebar ? width : 0
@@ -434,7 +433,6 @@ extension MainWindowController {
                 window.standardWindowButton(buttonType)?.isHidden = !showStandardButtons
             }
         }
-        updateDirectoryTreeLayout()
     }
 
     func announceLoadedImageIfNeeded(hasImage: Bool, loadPhase: ImageLoadPhase) {
