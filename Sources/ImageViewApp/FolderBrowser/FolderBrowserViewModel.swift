@@ -63,6 +63,7 @@ final class FolderBrowserViewModel: ObservableObject {
     @Published private(set) var loadErrorMessage: String?
     private(set) var requestedFolderURL: URL?
     var onItemURLMutation: ((FolderItemURLMutation) -> Void)?
+    var onDirectoriesChanged: ((Set<URL>) -> Void)?
     var onRecoveryRequired: ((URL, [BatchRecoveryFailure]) -> Void)?
 
     var visibleItems: [ImageItem] {
@@ -302,6 +303,11 @@ final class FolderBrowserViewModel: ObservableObject {
             session?.removeItems(with: succeededIDs)
             if !succeededIDs.isEmpty {
                 onItemURLMutation?(.removed(succeededIDs))
+                var affected = Set(succeededIDs.map { $0.deletingLastPathComponent() })
+                if let folderURL = session?.folderURL {
+                    affected.insert(folderURL)
+                }
+                onDirectoriesChanged?(affected)
             }
         }
 
@@ -388,6 +394,7 @@ final class FolderBrowserViewModel: ObservableObject {
                 )
             } apply: { [weak self] result in
                 self?.applyOperationResult(result, removingSucceeded: true)
+                self?.notifyMovedDestinations(result: result, plan: plan)
                 self?.recordMoveUndoIfSafe(result: result, plan: plan)
             }
         }
@@ -396,6 +403,7 @@ final class FolderBrowserViewModel: ObservableObject {
             operation(plan)
         } apply: { [weak self] result in
             self?.applyOperationResult(result, removingSucceeded: true)
+            self?.notifyMovedDestinations(result: result, plan: plan)
             self?.recordMoveUndoIfSafe(result: result, plan: plan)
         }
     }
@@ -672,6 +680,14 @@ final class FolderBrowserViewModel: ObservableObject {
             self.session = session
             setSelection(restoredURLs)
         }
+        let affected = Set(
+            reversePlan.proposals
+                .filter { succeededSources.contains($0.source) }
+                .flatMap { [$0.source.deletingLastPathComponent(), $0.destination.deletingLastPathComponent()] }
+        )
+        if !affected.isEmpty {
+            onDirectoriesChanged?(affected)
+        }
         operationMessage = message(for: result)
     }
 
@@ -753,6 +769,21 @@ final class FolderBrowserViewModel: ObservableObject {
         let migrations = successfulRenameMigrations(for: result, plan: plan)
         guard !migrations.isEmpty else { return }
         onItemURLMutation?(.renamed(migrations))
+        var affected = Set(migrations.keys.map { $0.deletingLastPathComponent() })
+        affected.formUnion(migrations.values.map { $0.deletingLastPathComponent() })
+        onDirectoriesChanged?(affected)
+    }
+
+    private func notifyMovedDestinations(result: BatchOperationResult, plan: BatchMovePlan) {
+        let succeededSources = Set(result.succeeded)
+        let destinations = Set(
+            plan.proposals
+                .filter { succeededSources.contains($0.source) }
+                .map { $0.destination.deletingLastPathComponent() }
+        )
+        if !destinations.isEmpty {
+            onDirectoriesChanged?(destinations)
+        }
     }
 
     private func successfulRenameMigrations(

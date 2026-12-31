@@ -31,6 +31,7 @@ final class MainWindowController: NSWindowController {
     static let chromeTopRevealHeight: CGFloat = 48
     static let chromeBottomRevealHeight: CGFloat = 42
     static let bottomBarInfoSymbolName = "info.circle"
+    static let bottomBarTreeSymbolName = "sidebar.left"
     static let bottomBarStatusToInfoSpacing: CGFloat = 8
     static let filmstripOverlayHeight: CGFloat = 98
     static let overlayAutoHideDelay: TimeInterval = 1.8
@@ -150,8 +151,9 @@ final class MainWindowController: NSWindowController {
         let isLoading: Bool
     }
 
-    let viewModel = ViewerViewModel()
+    let viewModel: ViewerViewModel
     let folderBrowserViewModel: FolderBrowserViewModel
+    let directoryTreeViewModel: DirectoryTreeViewModel
     let settings: AppSettings
     let rootView = RootInteractionView()
     let titleBarView = NSVisualEffectView()
@@ -168,6 +170,7 @@ final class MainWindowController: NSWindowController {
     let cropOverlay = CropOverlayView()
     private let cropControlsView = NSHostingView(rootView: CropControlsView(onCancel: {}, onApply: {}))
     let inspectorView = NSHostingView(rootView: InspectorView(metadata: nil))
+    let directoryTreeView = DirectoryTreeView()
     let bottomBarView = NSVisualEffectView()
     let bottomBarDivider = NSBox()
     private let bottomDimensionLabel = NSTextField(labelWithString: "— × — px")
@@ -189,6 +192,7 @@ final class MainWindowController: NSWindowController {
         }
     }
     private let bottomInfoButton = NSButton()
+    let bottomTreeButton = NSButton()
     let filmstripOverlayView = FilmstripOverlayView()
     let filmstripView = FilmstripView()
     let pageNavigationOverlayView = PageNavigationOverlayView()
@@ -204,9 +208,16 @@ final class MainWindowController: NSWindowController {
     var isPointerOverFilmstrip = false
     let pageControlsAutoHide = OverlayAutoHideScheduler()
     var usageHintTimer: Timer?
+    var canvasLeadingConstraint: NSLayoutConstraint!
     var canvasTrailingConstraint: NSLayoutConstraint!
     var canvasTopConstraint: NSLayoutConstraint!
     var canvasBottomConstraint: NSLayoutConstraint!
+    var folderBrowserLeadingConstraint: NSLayoutConstraint!
+    var directoryTreeLeadingConstraint: NSLayoutConstraint!
+    var directoryTreeTopConstraint: NSLayoutConstraint!
+    var directoryTreeBottomConstraint: NSLayoutConstraint!
+    var directoryTreeWidthConstraint: NSLayoutConstraint!
+    var activeDirectoryTreeWidth: CGFloat
     var titleBarHeightConstraint: NSLayoutConstraint!
     var bottomBarHeightConstraint: NSLayoutConstraint!
     var isInspectorDocked = false
@@ -243,7 +254,9 @@ final class MainWindowController: NSWindowController {
 
     convenience init(
         settings: AppSettings = .shared,
-        folderBrowserViewModel: FolderBrowserViewModel = FolderBrowserViewModel()
+        viewModel: ViewerViewModel = ViewerViewModel(),
+        folderBrowserViewModel: FolderBrowserViewModel = FolderBrowserViewModel(),
+        directoryTreeViewModel: DirectoryTreeViewModel = DirectoryTreeViewModel()
     ) {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
@@ -252,17 +265,28 @@ final class MainWindowController: NSWindowController {
             defer: false
         )
         window.title = "ImageView"
-        self.init(window: window, settings: settings, folderBrowserViewModel: folderBrowserViewModel)
+        self.init(
+            window: window,
+            settings: settings,
+            viewModel: viewModel,
+            folderBrowserViewModel: folderBrowserViewModel,
+            directoryTreeViewModel: directoryTreeViewModel
+        )
         setup()
     }
 
     init(
         window: NSWindow?,
         settings: AppSettings = .shared,
-        folderBrowserViewModel: FolderBrowserViewModel = FolderBrowserViewModel()
+        viewModel: ViewerViewModel = ViewerViewModel(),
+        folderBrowserViewModel: FolderBrowserViewModel = FolderBrowserViewModel(),
+        directoryTreeViewModel: DirectoryTreeViewModel = DirectoryTreeViewModel()
     ) {
         self.settings = settings
+        self.viewModel = viewModel
         self.folderBrowserViewModel = folderBrowserViewModel
+        self.directoryTreeViewModel = directoryTreeViewModel
+        self.activeDirectoryTreeWidth = settings.directoryTreeWidth
         super.init(window: window)
     }
 
@@ -300,6 +324,7 @@ final class MainWindowController: NSWindowController {
         exitFolderBrowserMode()
         cancelCrop(nil)
         autoMaximizeWindowForInitialImageIfNeeded()
+        syncDirectoryTreeForViewer(url: url)
         updateChromePresentation()
         let viewModel = viewModel
         Task { [weak viewModel] in
@@ -315,6 +340,7 @@ final class MainWindowController: NSWindowController {
         backRoute = nil
         forwardRoute = nil
         enterFolderBrowserMode()
+        syncDirectoryTreeForFolderBrowser(url: url)
         Task { [weak self] in
             guard let self else { return }
             await self.folderBrowserViewModel.openFolder(url)
@@ -386,6 +412,7 @@ final class MainWindowController: NSWindowController {
         rootView.addSubview(folderBrowserView)
         rootView.addSubview(emptyStateView)
         rootView.addSubview(errorStateView)
+        rootView.addSubview(directoryTreeView)
         rootView.addSubview(titleBarView)
         rootView.addSubview(titleBarDivider)
         rootView.addSubview(bottomBarView)
@@ -396,6 +423,7 @@ final class MainWindowController: NSWindowController {
         // 否则面板会盖住右侧箭头并把点击全部吃掉（左侧箭头不受影响）。
         rootView.addSubview(pageNavigationOverlayView)
         rootView.addSubview(usageHintView)
+        bottomBarView.addSubview(bottomTreeButton)
         bottomBarView.addSubview(bottomDimensionLabel)
         bottomBarView.addSubview(bottomPageLabel)
         bottomBarView.addSubview(bottomZoomLabel)
@@ -409,6 +437,8 @@ final class MainWindowController: NSWindowController {
         emptyStateView.translatesAutoresizingMaskIntoConstraints = false
         errorStateView.translatesAutoresizingMaskIntoConstraints = false
         inspectorView.translatesAutoresizingMaskIntoConstraints = false
+        directoryTreeView.translatesAutoresizingMaskIntoConstraints = false
+        directoryTreeView.isHidden = true
         usageHintView.translatesAutoresizingMaskIntoConstraints = false
         usageHintView.isHidden = true
         usageHintView.onDismiss = { [weak self] in self?.hideUsageHint() }
@@ -418,6 +448,7 @@ final class MainWindowController: NSWindowController {
             label.translatesAutoresizingMaskIntoConstraints = false
         }
         bottomInfoButton.translatesAutoresizingMaskIntoConstraints = false
+        bottomTreeButton.translatesAutoresizingMaskIntoConstraints = false
         filmstripOverlayView.translatesAutoresizingMaskIntoConstraints = false
         filmstripView.translatesAutoresizingMaskIntoConstraints = false
         pageNavigationOverlayView.translatesAutoresizingMaskIntoConstraints = false
@@ -435,9 +466,16 @@ final class MainWindowController: NSWindowController {
             imageProgressIndicator.trailingAnchor.constraint(equalTo: canvas.trailingAnchor, constant: -16),
             imageProgressIndicator.topAnchor.constraint(equalTo: canvas.topAnchor, constant: 16)
         ])
+        canvasLeadingConstraint = canvas.leadingAnchor.constraint(equalTo: rootView.leadingAnchor)
         canvasTrailingConstraint = canvas.trailingAnchor.constraint(equalTo: rootView.trailingAnchor)
         canvasTopConstraint = canvas.topAnchor.constraint(equalTo: rootView.topAnchor, constant: Self.titleBarHeight)
         canvasBottomConstraint = canvas.bottomAnchor.constraint(equalTo: rootView.bottomAnchor, constant: -Self.bottomBarHeight)
+        folderBrowserLeadingConstraint = folderBrowserView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor)
+        directoryTreeLeadingConstraint = directoryTreeView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 16)
+        directoryTreeTopConstraint = directoryTreeView.topAnchor.constraint(equalTo: rootView.topAnchor, constant: Self.titleBarHeight + 16)
+        directoryTreeBottomConstraint = directoryTreeView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor, constant: -(Self.bottomBarHeight + 16))
+        directoryTreeBottomConstraint.priority = .init(999)
+        directoryTreeWidthConstraint = directoryTreeView.widthAnchor.constraint(equalToConstant: activeDirectoryTreeWidth)
         titleBarHeightConstraint = titleBarView.heightAnchor.constraint(equalToConstant: Self.titleBarHeight)
         bottomBarHeightConstraint = bottomBarView.heightAnchor.constraint(equalToConstant: Self.bottomBarHeight)
         NSLayoutConstraint.activate([
@@ -463,7 +501,7 @@ final class MainWindowController: NSWindowController {
             bottomBarDivider.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
             bottomBarDivider.topAnchor.constraint(equalTo: bottomBarView.topAnchor),
             bottomBarDivider.heightAnchor.constraint(equalToConstant: 1),
-            canvas.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            canvasLeadingConstraint,
             canvasTrailingConstraint,
             canvasTopConstraint,
             canvasBottomConstraint,
@@ -471,10 +509,14 @@ final class MainWindowController: NSWindowController {
             continuousReadingView.trailingAnchor.constraint(equalTo: canvas.trailingAnchor),
             continuousReadingView.topAnchor.constraint(equalTo: canvas.topAnchor),
             continuousReadingView.bottomAnchor.constraint(equalTo: canvas.bottomAnchor),
-            folderBrowserView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            folderBrowserLeadingConstraint,
             folderBrowserView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
             folderBrowserView.topAnchor.constraint(equalTo: titleBarView.bottomAnchor),
             folderBrowserView.bottomAnchor.constraint(equalTo: bottomBarView.topAnchor),
+            directoryTreeLeadingConstraint,
+            directoryTreeTopConstraint,
+            directoryTreeBottomConstraint,
+            directoryTreeWidthConstraint,
             emptyStateView.centerXAnchor.constraint(equalTo: canvas.centerXAnchor),
             emptyStateView.centerYAnchor.constraint(equalTo: canvas.centerYAnchor),
             emptyStateView.leadingAnchor.constraint(greaterThanOrEqualTo: canvas.leadingAnchor, constant: 24),
@@ -490,7 +532,11 @@ final class MainWindowController: NSWindowController {
             usageHintView.topAnchor.constraint(equalTo: canvas.topAnchor, constant: 18),
             usageHintView.leadingAnchor.constraint(greaterThanOrEqualTo: canvas.leadingAnchor, constant: 20),
             usageHintView.trailingAnchor.constraint(lessThanOrEqualTo: canvas.trailingAnchor, constant: -20),
-            bottomDimensionLabel.leadingAnchor.constraint(equalTo: bottomBarView.leadingAnchor, constant: 12),
+            bottomTreeButton.leadingAnchor.constraint(equalTo: bottomBarView.leadingAnchor, constant: 8),
+            bottomTreeButton.centerYAnchor.constraint(equalTo: bottomBarView.centerYAnchor),
+            bottomTreeButton.widthAnchor.constraint(equalToConstant: 22),
+            bottomTreeButton.heightAnchor.constraint(equalToConstant: 22),
+            bottomDimensionLabel.leadingAnchor.constraint(equalTo: bottomTreeButton.trailingAnchor, constant: Self.bottomBarStatusToInfoSpacing),
             bottomDimensionLabel.trailingAnchor.constraint(lessThanOrEqualTo: bottomPageLabel.leadingAnchor, constant: -12),
             bottomDimensionLabel.centerYAnchor.constraint(equalTo: bottomBarView.centerYAnchor),
             bottomPageLabel.centerXAnchor.constraint(equalTo: bottomBarView.centerXAnchor),
@@ -603,9 +649,72 @@ final class MainWindowController: NSWindowController {
         folderBrowserViewModel.onItemURLMutation = { [weak self] mutation in
             self?.applyFolderItemURLMutation(mutation)
         }
+        folderBrowserViewModel.onDirectoriesChanged = { [weak self] directories in
+            self?.refreshDirectoryTreeDirectories(directories)
+        }
         folderBrowserViewModel.onRecoveryRequired = { [weak self] folderURL, failures in
             self?.presentRecoveryRequiredAlert(folderURL: folderURL, failures: failures)
         }
+        viewModel.onDirectoryContentsChanged = { [weak self] directories in
+            self?.refreshDirectoryTreeDirectories(directories)
+        }
+        directoryTreeView.onNavigateUp = { [weak self] in
+            self?.directoryTreeViewModel.navigateUp()
+        }
+        directoryTreeView.onRefresh = { [weak self] in
+            self?.directoryTreeViewModel.refreshAllLoadedDirectories()
+        }
+        directoryTreeView.onToggleDock = { [weak self] in
+            self?.toggleDirectoryTreeDock()
+        }
+        directoryTreeView.onClose = { [weak self] in
+            self?.settings.showsDirectoryTree = false
+        }
+        directoryTreeView.onToggleDirectoryExpand = { [weak self] url in
+            self?.directoryTreeViewModel.toggleExpanded(url)
+        }
+        directoryTreeView.onSelectDirectory = { [weak self] url in
+            self?.handleDirectoryTreeDirectoryClicked(url)
+        }
+        directoryTreeView.onDoubleClickDirectory = { [weak self] url in
+            self?.openFolderFromDirectoryTree(url)
+        }
+        directoryTreeView.onSelectImage = { [weak self] item in
+            self?.openImageFromDirectoryTree(item)
+        }
+        directoryTreeView.onContextMenuRequested = { [weak self] row in
+            self?.makeDirectoryTreeContextMenu(for: row)
+        }
+        directoryTreeView.onWidthChanged = { [weak self] proposedWidth in
+            self?.previewDirectoryTreeWidth(proposedWidth)
+        }
+        directoryTreeView.onWidthChangeEnded = { [weak self] finalWidth in
+            self?.commitDirectoryTreeWidth(finalWidth)
+        }
+
+        Publishers.CombineLatest3(
+            directoryTreeViewModel.$rootURL,
+            directoryTreeViewModel.$rows,
+            directoryTreeViewModel.$isRootLoading
+        )
+            .sink { [weak self] rootURL, rows, isRootLoading in
+                guard let self else { return }
+                self.renderDirectoryTree(
+                    rootURL: rootURL,
+                    rows: rows,
+                    isRootLoading: isRootLoading
+                )
+                self.updateDirectoryTreeLayout(rootURLOverride: rootURL)
+            }
+            .store(in: &cancellables)
+
+        directoryTreeViewModel.$revealRequestID
+            .dropFirst()
+            .sink { [weak self] _ in
+                guard let self, let index = self.directoryTreeViewModel.revealRowIndex else { return }
+                self.directoryTreeView.scrollToRow(at: index)
+            }
+            .store(in: &cancellables)
 
         viewModel.$currentImage
             .sink { [weak self] image in
@@ -750,6 +859,9 @@ final class MainWindowController: NSWindowController {
                         self.associatedViewerURL = newURL.standardizedFileURL
                     }
                 }
+                if let newURL {
+                    self.syncDirectoryTreeForViewer(url: newURL)
+                }
                 self.syncFilmstripContent(navigationState: state)
                 let availability = Self.pageControlAvailability(
                     navigationState: state,
@@ -833,6 +945,11 @@ final class MainWindowController: NSWindowController {
         settings.showsInspector.toggle()
     }
 
+    @objc func toggleDirectoryTree(_ sender: Any?) {
+        settings.showsDirectoryTree.toggle()
+        applyDirectoryTreeSettings()
+    }
+
     @objc func toggleContinuousReading(_ sender: Any?) {
         settings.usesContinuousReading.toggle()
     }
@@ -881,6 +998,7 @@ final class MainWindowController: NSWindowController {
 
         currentRoute = .folder(folderURL)
         enterFolderBrowserMode()
+        syncDirectoryTreeForFolderBrowser(url: folderURL)
         invalidateFolderRetry()
         Task { [weak self] in
             guard let self else { return }
@@ -942,7 +1060,7 @@ final class MainWindowController: NSWindowController {
         }
     }
 
-    private func applyFolderItemURLMutation(_ mutation: FolderItemURLMutation) {
+    func applyFolderItemURLMutation(_ mutation: FolderItemURLMutation) {
         switch mutation {
         case let .removed(urls):
             let standardizedURLs = Set(urls.map(\.standardizedFileURL))
@@ -1093,10 +1211,12 @@ final class MainWindowController: NSWindowController {
         }
         currentRoute = route
         switch route {
-        case .viewer:
+        case let .viewer(url):
             exitFolderBrowserMode()
-        case .folder:
+            syncDirectoryTreeForViewer(url: url)
+        case let .folder(url):
             enterFolderBrowserMode()
+            syncDirectoryTreeForFolderBrowser(url: url)
         }
     }
 
@@ -1393,11 +1513,34 @@ final class MainWindowController: NSWindowController {
             hasCurrentImage: viewModel.currentImage != nil
         )
         updateInspectorLayout()
+        applyDirectoryTreeSettings()
         bottomInfoButton.state = settings.showsInspector ? .on : .off
         updateDimensionStatus(metadata: viewModel.currentMetadata)
         updatePageStatus(navigationState: viewModel.navigationState)
         updateZoomStatus()
         updateContinuousReadingPresentation()
+    }
+
+    func applyDirectoryTreeSettings() {
+        activeDirectoryTreeWidth = settings.directoryTreeWidth
+        if settings.showsDirectoryTree {
+            if directoryTreeViewModel.rootURL == nil {
+                switch currentRoute {
+                case let .viewer(url):
+                    directoryTreeViewModel.syncForViewerImage(url, shouldLoad: true, revealInTree: true)
+                case let .folder(url):
+                    directoryTreeViewModel.syncForFolderBrowser(url, shouldLoad: true, revealInTree: true)
+                case nil:
+                    if let url = viewModel.navigationState?.currentItem?.url {
+                        directoryTreeViewModel.syncForViewerImage(url, shouldLoad: true, revealInTree: true)
+                    }
+                }
+            } else {
+                directoryTreeViewModel.ensureVisibleContentLoaded()
+            }
+        }
+        renderDirectoryTree()
+        updateDirectoryTreeLayout()
     }
 
     private func configureContentBars() {
@@ -1465,6 +1608,17 @@ final class MainWindowController: NSWindowController {
         bottomInfoButton.setAccessibilityLabel(showInfoText)
         bottomInfoButton.target = self
         bottomInfoButton.action = #selector(toggleInspector(_:))
+
+        let showDirectoryTreeText = AppStrings.text("menu.view.showDirectoryTree")
+        bottomTreeButton.title = ""
+        bottomTreeButton.imagePosition = .imageOnly
+        bottomTreeButton.image = NSImage(systemSymbolName: Self.bottomBarTreeSymbolName, accessibilityDescription: showDirectoryTreeText)
+        bottomTreeButton.bezelStyle = .toolbar
+        bottomTreeButton.isBordered = false
+        bottomTreeButton.toolTip = showDirectoryTreeText
+        bottomTreeButton.setAccessibilityLabel(showDirectoryTreeText)
+        bottomTreeButton.target = self
+        bottomTreeButton.action = #selector(toggleDirectoryTree(_:))
 
         filmstripOverlayView.isHidden = true
         pageNavigationOverlayView.isHidden = true
@@ -1687,6 +1841,7 @@ final class MainWindowController: NSWindowController {
             hideUsageHint()
         }
         updateChromePresentation()
+        updateDirectoryTreeLayout()
     }
 
     private func enterFolderBrowserMode() {
@@ -1735,6 +1890,20 @@ final class MainWindowController: NSWindowController {
         isEnabled && hasCurrentImage
     }
 
+    static func shouldDisplayDirectoryTree(isEnabled: Bool, hasDirectoryContext: Bool) -> Bool {
+        isEnabled && hasDirectoryContext
+    }
+
+    var hasDirectoryTreeContext: Bool {
+        hasDirectoryTreeContext(effectiveRootURL: directoryTreeViewModel.rootURL)
+    }
+
+    func hasDirectoryTreeContext(effectiveRootURL: URL?) -> Bool {
+        isFolderBrowserMode
+            || viewModel.currentImage != nil
+            || (currentRoute != nil && effectiveRootURL != nil)
+    }
+
     var isEmptyStateVisibleForTesting: Bool { !emptyStateView.isHidden }
     var isErrorStateVisibleForTesting: Bool { !errorStateView.isHidden }
     var isShowingRecoverableErrorForTesting: Bool {
@@ -1749,6 +1918,14 @@ final class MainWindowController: NSWindowController {
 
     var isInspectorVisibleForTesting: Bool { !inspectorView.isHidden }
     var inspectorViewForTesting: NSView { inspectorView }
+    var isDirectoryTreeVisibleForTesting: Bool { !directoryTreeView.isHidden }
+    var isDirectoryTreeDockedForTesting: Bool { settings.isDirectoryTreeDocked }
+    var directoryTreeViewForTesting: DirectoryTreeView { directoryTreeView }
+    var directoryTreeViewModelForTesting: DirectoryTreeViewModel { directoryTreeViewModel }
+    var bottomTreeButtonForTesting: NSButton { bottomTreeButton }
+    var canvasLeadingInsetForTesting: CGFloat { canvasLeadingConstraint.constant }
+    var folderBrowserLeadingInsetForTesting: CGFloat { folderBrowserLeadingConstraint.constant }
+    var directoryTreeWidthForTesting: CGFloat { directoryTreeWidthConstraint.constant }
     var hasLoadedImageForTesting: Bool { viewModel.currentImage != nil }
     var canEditCurrentImageForTesting: Bool { viewModel.canEditCurrentImage }
     var hasUnsavedEditsForTesting: Bool { viewModel.hasUnsavedEdits }
@@ -1826,6 +2003,7 @@ final class MainWindowController: NSWindowController {
         backRoute = nil
         forwardRoute = nil
         enterFolderBrowserMode()
+        syncDirectoryTreeForFolderBrowser(url: folderURL)
         currentFolderBrowserItems = items
         folderBrowserView.apply(items: items, selectedIDs: [])
     }
@@ -1838,6 +2016,7 @@ final class MainWindowController: NSWindowController {
         backRoute = nil
         forwardRoute = nil
         enterFolderBrowserMode()
+        syncDirectoryTreeForFolderBrowser(url: folderURL)
         await folderBrowserViewModel.openFolder(folderURL)
     }
 
@@ -1933,6 +2112,8 @@ final class MainWindowController: NSWindowController {
     func returnToEmptyStateAfterCancelledOpen() {
         guard viewModel.currentImage == nil, viewModel.errorMessage != nil else { return }
         isStartingViewerOpen = false
+        currentRoute = nil
+        directoryTreeViewModel.clear()
         viewModel.resetToEmptyState()
         hasAssignedOpenRequest = false
         updateEmptyStatePresentation()
@@ -2088,6 +2269,7 @@ extension MainWindowController: NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) {
         updateChromePresentation()
+        updateDirectoryTreeLayout()
     }
 
     func windowDidMove(_ notification: Notification) {

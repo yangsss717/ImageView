@@ -128,6 +128,7 @@ extension MainWindowController {
 
         menu.addItem(.separator())
         menu.addItem(contextMenuItem("menu.view.showInfo", action: #selector(toggleInspector(_:))))
+        menu.addItem(contextMenuItem("menu.view.showDirectoryTree", action: #selector(toggleDirectoryTree(_:))))
         menu.addItem(contextMenuItem("menu.file.rename", action: #selector(renameCurrentImage(_:))))
         menu.addItem(.separator())
         menu.addItem(contextMenuItem("menu.file.moveToTrash", action: #selector(moveCurrentImageToTrash(_:))))
@@ -200,6 +201,65 @@ extension MainWindowController {
             self?.trashContextItem(page.item)
         })
         return menu
+    }
+
+    func makeDirectoryTreeContextMenu(for row: DirectoryTreeRow) -> NSMenu? {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        switch row.kind {
+        case let .image(item):
+            let currentPath = viewModel.navigationState?.currentItem.map {
+                DirectoryTreeScanner.canonicalPath(for: $0.url)
+            }
+            let isCurrentInViewer = !isFolderBrowserMode
+                && currentPath == DirectoryTreeScanner.canonicalPath(for: item.url)
+            menu.addItem(actionMenuItem(
+                title: AppStrings.text("viewer.contextMenu.showImage"),
+                isEnabled: !isCurrentInViewer
+            ) { [weak self] in
+                self?.openImageFromDirectoryTree(item)
+            })
+            menu.addItem(.separator())
+            menu.addItem(actionMenuItem(title: AppStrings.text("menu.file.reveal")) {
+                NSWorkspace.shared.activateFileViewerSelecting([item.url])
+            })
+            menu.addItem(actionMenuItem(title: AppStrings.text("menu.file.copyPath")) { [weak self] in
+                self?.copyPaths([item.url])
+            })
+            menu.addItem(.separator())
+            menu.addItem(actionMenuItem(title: AppStrings.text("menu.file.rename")) { [weak self] in
+                self?.renameDirectoryTreeImage(item)
+            })
+            menu.addItem(actionMenuItem(title: AppStrings.text("menu.file.moveToTrash")) { [weak self] in
+                self?.trashDirectoryTreeImage(item)
+            })
+            return menu
+
+        case let .directory(url, _, _, _):
+            let isCurrentRoot = directoryTreeViewModel.rootURL.map {
+                DirectoryTreeScanner.canonicalPath(for: $0) == DirectoryTreeScanner.canonicalPath(for: url)
+            } ?? false
+            menu.addItem(actionMenuItem(title: AppStrings.text("directoryTree.contextMenu.browseFolder")) { [weak self] in
+                self?.openFolderFromDirectoryTree(url)
+            })
+            menu.addItem(actionMenuItem(
+                title: AppStrings.text("directoryTree.contextMenu.setAsRoot"),
+                isEnabled: !isCurrentRoot
+            ) { [weak self] in
+                self?.directoryTreeViewModel.setRoot(url)
+            })
+            menu.addItem(.separator())
+            menu.addItem(actionMenuItem(title: AppStrings.text("menu.file.reveal")) {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            })
+            menu.addItem(actionMenuItem(title: AppStrings.text("menu.file.copyPath")) { [weak self] in
+                self?.copyPaths([url])
+            })
+            return menu
+
+        case .emptyPlaceholder, .errorPlaceholder:
+            return nil
+        }
     }
 
     func makeFolderBrowserContextMenu(for items: [ImageItem]) -> NSMenu? {
@@ -367,12 +427,13 @@ extension MainWindowController {
             ("menu.view.showFilmstrip", #selector(toggleFilmstrip(_:))),
             ("menu.view.continuousReading", #selector(toggleContinuousReading(_:))),
             ("menu.view.showInfo", #selector(toggleInspector(_:))),
+            ("menu.view.showDirectoryTree", #selector(toggleDirectoryTree(_:))),
             ("menu.image.saveAs", #selector(saveEditsAs(_:))),
             ("menu.file.reveal", #selector(revealCurrentImageInFinder(_:))),
             ("menu.file.moveToTrash", #selector(moveCurrentImageToTrash(_:)))
         ]
         for (index, command) in commands.enumerated() {
-            if index == 2 || index == 6 || index == 7 { menu.addItem(.separator()) }
+            if index == 2 || index == 7 || index == 8 { menu.addItem(.separator()) }
             let item = NSMenuItem(
                 title: AppStrings.text(command.0),
                 action: command.1,
@@ -408,6 +469,7 @@ extension MainWindowController {
         case #selector(toggleFilmstrip(_:)): return "rectangle.stack"
         case #selector(toggleContinuousReading(_:)): return "book.pages"
         case #selector(toggleInspector(_:)): return "info.circle"
+        case #selector(toggleDirectoryTree(_:)): return "sidebar.left"
         case #selector(saveEditsAs(_:)): return "square.and.arrow.down"
         case #selector(revealCurrentImageInFinder(_:)): return "folder"
         case #selector(moveCurrentImageToTrash(_:)): return "trash"
@@ -449,6 +511,11 @@ extension MainWindowController: NSMenuItemValidation {
         if menuItem.action == #selector(toggleInspector(_:)) {
             guard !isFolderBrowserMode else { return false }
             menuItem.state = settings.showsInspector ? .on : .off
+            return true
+        }
+        if menuItem.action == #selector(toggleDirectoryTree(_:)) {
+            guard hasDirectoryTreeContext else { return false }
+            menuItem.state = settings.showsDirectoryTree ? .on : .off
             return true
         }
         if menuItem.action == #selector(toggleContinuousReading(_:)) {

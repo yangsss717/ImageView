@@ -7,7 +7,7 @@ enum AppStrings {
         "menu.file", "menu.view", "menu.image", "menu.window", "menu.help",
         "menu.app.settings", "menu.app.checkForUpdates", "menu.app.quit",
         "menu.file.open", "menu.file.browseFolder", "menu.file.openRecent", "menu.file.rename", "menu.file.reveal", "menu.file.copyImage", "menu.file.copyPath", "menu.file.moveToTrash", "menu.file.close", "menu.file.noRecentImages",
-        "menu.view.previousImage", "menu.view.nextImage", "menu.view.actualSize", "menu.view.zoomToFit", "menu.view.zoomToFitWidth", "menu.view.showFilmstrip", "menu.view.continuousReading", "menu.view.showInfo", "menu.view.appearance", "menu.view.appearance.system", "menu.view.appearance.light", "menu.view.appearance.dark", "menu.view.enterFullScreen",
+        "menu.view.previousImage", "menu.view.nextImage", "menu.view.actualSize", "menu.view.zoomToFit", "menu.view.zoomToFitWidth", "menu.view.showFilmstrip", "menu.view.continuousReading", "menu.view.showInfo", "menu.view.showDirectoryTree", "menu.view.appearance", "menu.view.appearance.system", "menu.view.appearance.light", "menu.view.appearance.dark", "menu.view.enterFullScreen",
         "menu.image.rotateClockwise", "menu.image.rotateCounterclockwise", "menu.image.flipHorizontal", "menu.image.flipVertical", "menu.image.crop", "menu.image.saveEdits", "menu.image.saveAs", "menu.image.discardEdits",
         "menu.window.minimize", "menu.window.zoom", "menu.window.bringAllToFront",
         "menu.help.imageView"
@@ -150,6 +150,22 @@ enum AppStrings {
         "inspector.exposureTime", "inspector.aperture", "inspector.isoSpeed", "inspector.focalLength",
         "inspector.noImage",
         "inspector.unknown"
+    ]
+
+    static let directoryTreeKeys = [
+        "directoryTree.title",
+        "directoryTree.parentFolder",
+        "directoryTree.refresh",
+        "directoryTree.dock",
+        "directoryTree.undock",
+        "directoryTree.close",
+        "directoryTree.expand",
+        "directoryTree.collapse",
+        "directoryTree.emptyFolder",
+        "directoryTree.contextMenu.browseFolder",
+        "directoryTree.contextMenu.setAsRoot",
+        "directoryTree.rename.title",
+        "directoryTree.rename.message"
     ]
 
     static let interactionKeys = [

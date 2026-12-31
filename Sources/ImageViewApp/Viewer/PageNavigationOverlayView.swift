@@ -13,6 +13,7 @@ final class PageNavigationOverlayView: NSView {
 
     private let previousButton = NSButton()
     private let nextButton = NSButton()
+    private var previousButtonLeadingConstraint: NSLayoutConstraint!
     private var pointerTrackingAreas: [NSTrackingArea] = []
 
     override init(frame frameRect: NSRect = .zero) {
@@ -33,8 +34,9 @@ final class PageNavigationOverlayView: NSView {
         addSubview(previousButton)
         addSubview(nextButton)
 
+        previousButtonLeadingConstraint = previousButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16)
         NSLayoutConstraint.activate([
-            previousButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            previousButtonLeadingConstraint,
             previousButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             previousButton.widthAnchor.constraint(equalToConstant: Self.controlSize.width),
             previousButton.heightAnchor.constraint(equalToConstant: Self.controlSize.height),
@@ -57,6 +59,14 @@ final class PageNavigationOverlayView: NSView {
     func update(previousEnabled: Bool, nextEnabled: Bool) {
         previousButton.isEnabled = previousEnabled
         nextButton.isEnabled = nextEnabled
+    }
+
+    func setLeadingControlOffset(_ offset: CGFloat) {
+        let clampedOffset = max(0, offset)
+        let targetConstant = 16 + clampedOffset
+        guard abs(previousButtonLeadingConstraint.constant - targetConstant) > 0.5 else { return }
+        previousButtonLeadingConstraint.constant = targetConstant
+        needsLayout = true
     }
 
     /// `hitTest(_:)` 收到的点位于**父视图**坐标系，必须先换算到自身坐标系，

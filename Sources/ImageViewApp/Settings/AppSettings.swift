@@ -15,6 +15,9 @@ enum ReadingDirection: String, CaseIterable {
 @MainActor
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
+    static let defaultDirectoryTreeWidth: CGFloat = 240
+    static let minimumDirectoryTreeWidth: CGFloat = 180
+    static let maximumDirectoryTreeWidth: CGFloat = 420
 
     private let defaults: UserDefaults
 
@@ -24,6 +27,25 @@ final class AppSettings: ObservableObject {
 
     @Published var showsInspector: Bool {
         didSet { defaults.set(showsInspector, forKey: Self.showsInspectorKey) }
+    }
+
+    @Published var showsDirectoryTree: Bool {
+        didSet { defaults.set(showsDirectoryTree, forKey: Self.showsDirectoryTreeKey) }
+    }
+
+    @Published var isDirectoryTreeDocked: Bool {
+        didSet { defaults.set(isDirectoryTreeDocked, forKey: Self.isDirectoryTreeDockedKey) }
+    }
+
+    @Published var directoryTreeWidth: CGFloat {
+        didSet {
+            let clamped = Self.clampedDirectoryTreeWidth(directoryTreeWidth)
+            if clamped != directoryTreeWidth {
+                directoryTreeWidth = clamped
+                return
+            }
+            defaults.set(Double(clamped), forKey: Self.directoryTreeWidthKey)
+        }
     }
 
     @Published var confirmsDelete: Bool {
@@ -54,6 +76,14 @@ final class AppSettings: ObservableObject {
         self.defaults = defaults
         showsFilmstrip = showsFilmstripOverride ?? defaults.bool(forKey: Self.showsFilmstripKey)
         showsInspector = defaults.bool(forKey: Self.showsInspectorKey)
+        showsDirectoryTree = defaults.bool(forKey: Self.showsDirectoryTreeKey)
+        isDirectoryTreeDocked = defaults.bool(forKey: Self.isDirectoryTreeDockedKey)
+        if let storedWidth = defaults.object(forKey: Self.directoryTreeWidthKey) as? Double,
+           storedWidth.isFinite {
+            directoryTreeWidth = Self.clampedDirectoryTreeWidth(CGFloat(storedWidth))
+        } else {
+            directoryTreeWidth = Self.defaultDirectoryTreeWidth
+        }
         confirmsDelete = defaults.object(forKey: Self.confirmsDeleteKey) as? Bool ?? true
         animatesNavigationTransitions = defaults.object(forKey: Self.animatesNavigationTransitionsKey) as? Bool ?? true
         usesContinuousReading = defaults.bool(forKey: Self.usesContinuousReadingKey)
@@ -63,11 +93,19 @@ final class AppSettings: ObservableObject {
         ) ?? .leftToRight
         hasShownUsageHint = defaults.bool(forKey: Self.hasShownUsageHintKey)
     }
+
+    static func clampedDirectoryTreeWidth(_ width: CGFloat) -> CGFloat {
+        guard width.isFinite else { return defaultDirectoryTreeWidth }
+        return min(max(width, minimumDirectoryTreeWidth), maximumDirectoryTreeWidth)
+    }
 }
 
 private extension AppSettings {
     static let showsFilmstripKey = "showsFilmstrip"
     static let showsInspectorKey = "showsInspector"
+    static let showsDirectoryTreeKey = "showsDirectoryTree"
+    static let isDirectoryTreeDockedKey = "isDirectoryTreeDocked"
+    static let directoryTreeWidthKey = "directoryTreeWidth"
     static let confirmsDeleteKey = "confirmsDelete"
     static let animatesNavigationTransitionsKey = "animatesNavigationTransitions"
     static let usesContinuousReadingKey = "usesContinuousReading"

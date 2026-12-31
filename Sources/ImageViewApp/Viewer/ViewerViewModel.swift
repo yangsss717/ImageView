@@ -63,6 +63,7 @@ private func versionsDescribeSameContent(
 @MainActor
 final class ViewerViewModel: ObservableObject {
     var onSuccessfulOpen: ((URL) -> Void)?
+    var onDirectoryContentsChanged: ((Set<URL>) -> Void)?
     @Published private(set) var navigationState: NavigationState?
     @Published private(set) var currentImage: DecodedImage?
     @Published private(set) var currentMetadata: ImageMetadata?
@@ -499,6 +500,7 @@ final class ViewerViewModel: ObservableObject {
             if trashUndoOperations.count > Self.maximumTrashUndoHistoryCount {
                 trashUndoOperations.removeFirst(trashUndoOperations.count - Self.maximumTrashUndoHistoryCount)
             }
+            onDirectoryContentsChanged?(Set(files.map { $0.originalURL.deletingLastPathComponent() }))
             if navigationState?.currentItem == nil {
                 navigationState = nil
                 currentImage = nil
@@ -531,6 +533,10 @@ final class ViewerViewModel: ObservableObject {
             }
             errorMessage = nil
             updateDisplayTitle()
+            onDirectoryContentsChanged?(Set([
+                item.url.deletingLastPathComponent(),
+                newURL.deletingLastPathComponent()
+            ]))
         } catch {
             errorMessage = String(format: AppStrings.text("viewer.error.rename"), item.url.lastPathComponent)
         }
@@ -655,6 +661,7 @@ final class ViewerViewModel: ObservableObject {
             try restoreFilesFromTrash(&operation.files)
             trashUndoOperations.removeLast()
             displayNavigationState(operation.navigationStateBefore)
+            onDirectoryContentsChanged?(Set(operation.files.map { $0.originalURL.deletingLastPathComponent() }))
             return true
         } catch {
             trashUndoOperations[trashUndoOperations.count - 1] = operation
@@ -706,6 +713,10 @@ final class ViewerViewModel: ObservableObject {
             hasUnsavedEdits = false
             errorMessage = nil
             updateDisplayTitle()
+            onDirectoryContentsChanged?(Set([
+                item.url.deletingLastPathComponent(),
+                targetURL.deletingLastPathComponent()
+            ]))
             return true
         } catch {
             guard generation == displayRequestGeneration else { return false }
@@ -1057,6 +1068,7 @@ final class ViewerViewModel: ObservableObject {
         navigationState?.removeCurrent()
         displayedFileVersion = nil
         errorMessage = String(format: AppStrings.text("viewer.error.externalRemoval"), item.url.lastPathComponent)
+        onDirectoryContentsChanged?(Set([item.url.deletingLastPathComponent()]))
 
         guard navigationState?.currentItem != nil else {
             navigationState = nil

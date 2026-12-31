@@ -503,6 +503,23 @@ final class AppDelegateTests: XCTestCase {
         XCTAssertTrue(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
     }
 
+    func testMainMenuIncludesDirectoryTreeShortcutAndRoutesToActiveController() throws {
+        let harness = WindowHarness()
+        let delegate = harness.makeDelegate()
+        let menu = delegate.makeMainMenu(preferredLanguages: ["en"])
+        delegate.setInstalledMainMenuForTesting(menu)
+        delegate.finishLaunchingForTesting(installMenu: false)
+        let controller = delegate.imageWindowControllersForTesting[0]
+        delegate.imageWindowDidBecomeKey(controller)
+
+        let viewMenu = try XCTUnwrap(menu.items[2].submenu)
+        let treeItem = try XCTUnwrap(viewMenu.item(withTitle: "Show Directory Tree"))
+        XCTAssertEqual(treeItem.action, #selector(MainWindowController.toggleDirectoryTree(_:)))
+        XCTAssertEqual(treeItem.keyEquivalent, "t")
+        XCTAssertEqual(treeItem.keyEquivalentModifierMask, [.command, .option])
+        XCTAssertTrue(treeItem.target === controller)
+    }
+
     private func makeIsolatedDefaults() -> UserDefaults {
         let suiteName = "ImageViewAppTests.AppDelegate.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

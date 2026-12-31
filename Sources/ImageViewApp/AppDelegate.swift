@@ -318,6 +318,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let toggleInspectorMenuItem = NSMenuItem(title: text("menu.view.showInfo"), action: #selector(MainWindowController.toggleInspector(_:)), keyEquivalent: "i")
         toggleInspectorMenuItem.keyEquivalentModifierMask = [.command, .option]
         viewMenu.addItem(toggleInspectorMenuItem)
+
+        let toggleDirectoryTreeMenuItem = NSMenuItem(title: text("menu.view.showDirectoryTree"), action: #selector(MainWindowController.toggleDirectoryTree(_:)), keyEquivalent: "t")
+        toggleDirectoryTreeMenuItem.keyEquivalentModifierMask = [.command, .option]
+        viewMenu.addItem(toggleDirectoryTreeMenuItem)
         viewMenu.addItem(.separator())
 
         let appearanceMenuItem = NSMenuItem(title: text("menu.view.appearance"), action: nil, keyEquivalent: "")
@@ -627,7 +631,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let action = item.action,
                MainWindowController.menuCommand(for: action) != nil ||
                action == #selector(MainWindowController.toggleFilmstrip(_:)) ||
-               action == #selector(MainWindowController.toggleInspector(_:)) {
+               action == #selector(MainWindowController.toggleInspector(_:)) ||
+               action == #selector(MainWindowController.toggleDirectoryTree(_:)) {
                 item.target = target
             }
             connectControllerActions(in: item.submenu, target: target)

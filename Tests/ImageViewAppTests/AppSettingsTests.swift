@@ -9,6 +9,9 @@ final class AppSettingsTests: XCTestCase {
 
         XCTAssertFalse(settings.showsFilmstrip)
         XCTAssertFalse(settings.showsInspector)
+        XCTAssertFalse(settings.showsDirectoryTree)
+        XCTAssertFalse(settings.isDirectoryTreeDocked)
+        XCTAssertEqual(settings.directoryTreeWidth, AppSettings.defaultDirectoryTreeWidth)
         XCTAssertTrue(settings.confirmsDelete)
         XCTAssertTrue(settings.animatesNavigationTransitions)
         XCTAssertEqual(settings.readingDirection, .leftToRight)
@@ -20,6 +23,9 @@ final class AppSettingsTests: XCTestCase {
         let first = AppSettings(defaults: defaults)
         first.showsFilmstrip = true
         first.showsInspector = true
+        first.showsDirectoryTree = true
+        first.isDirectoryTreeDocked = true
+        first.directoryTreeWidth = 312
         first.confirmsDelete = false
         first.animatesNavigationTransitions = false
         first.readingDirection = .rightToLeft
@@ -28,6 +34,9 @@ final class AppSettingsTests: XCTestCase {
         let second = AppSettings(defaults: defaults)
         XCTAssertTrue(second.showsFilmstrip)
         XCTAssertTrue(second.showsInspector)
+        XCTAssertTrue(second.showsDirectoryTree)
+        XCTAssertTrue(second.isDirectoryTreeDocked)
+        XCTAssertEqual(second.directoryTreeWidth, 312)
         XCTAssertFalse(second.confirmsDelete)
         XCTAssertFalse(second.animatesNavigationTransitions)
         XCTAssertEqual(second.readingDirection, .rightToLeft)
@@ -50,6 +59,17 @@ final class AppSettingsTests: XCTestCase {
         defaults.set("sepia", forKey: "appearance")
 
         XCTAssertEqual(AppSettings(defaults: defaults).appearance, .system)
+    }
+
+    func testDirectoryTreeWidthClampsOutOfRangeValues() {
+        let defaults = makeIsolatedDefaults()
+        let settings = AppSettings(defaults: defaults)
+
+        settings.directoryTreeWidth = 40
+        XCTAssertEqual(settings.directoryTreeWidth, AppSettings.minimumDirectoryTreeWidth)
+
+        settings.directoryTreeWidth = 999
+        XCTAssertEqual(settings.directoryTreeWidth, AppSettings.maximumDirectoryTreeWidth)
     }
 
     private func makeIsolatedDefaults() -> UserDefaults {

@@ -68,6 +68,143 @@ extension MainWindowController {
         rootView.layoutSubtreeIfNeeded()
     }
 
+    func toggleDirectoryTreeDock() {
+        settings.isDirectoryTreeDocked.toggle()
+        renderDirectoryTree()
+        updateDirectoryTreeLayout()
+    }
+
+    func previewDirectoryTreeWidth(_ proposedWidth: CGFloat) {
+        activeDirectoryTreeWidth = clampedDirectoryTreeWidthForCurrentWindow(proposedWidth)
+        updateDirectoryTreeLayout()
+    }
+
+    func commitDirectoryTreeWidth(_ finalWidth: CGFloat) {
+        let clamped = clampedDirectoryTreeWidthForCurrentWindow(finalWidth)
+        activeDirectoryTreeWidth = clamped
+        settings.directoryTreeWidth = clamped
+        updateDirectoryTreeLayout()
+    }
+
+    func renderDirectoryTree(
+        rootURL: URL? = nil,
+        rows: [DirectoryTreeRow]? = nil,
+        isRootLoading: Bool? = nil
+    ) {
+        let resolvedRootURL = rootURL ?? directoryTreeViewModel.rootURL
+        directoryTreeView.apply(
+            rootTitle: DirectoryTreeViewModel.rootTitle(for: resolvedRootURL),
+            rootPathTooltip: resolvedRootURL?.path,
+            canNavigateUp: DirectoryTreeViewModel.canNavigateUp(from: resolvedRootURL),
+            isDocked: settings.isDirectoryTreeDocked,
+            isRootLoading: isRootLoading ?? directoryTreeViewModel.isRootLoading,
+            rows: rows ?? directoryTreeViewModel.rows
+        )
+    }
+
+    func updateDirectoryTreeLayout(rootURLOverride: URL?? = nil) {
+        let effectiveRootURL = rootURLOverride ?? directoryTreeViewModel.rootURL
+        let hasContext = hasDirectoryTreeContext(effectiveRootURL: effectiveRootURL)
+        let shouldShow = Self.shouldDisplayDirectoryTree(
+            isEnabled: settings.showsDirectoryTree,
+            hasDirectoryContext: hasContext
+        )
+        directoryTreeView.isHidden = !shouldShow
+        bottomTreeButton.isHidden = !hasContext
+        bottomTreeButton.state = settings.showsDirectoryTree ? .on : .off
+
+        let width = clampedDirectoryTreeWidthForCurrentWindow(activeDirectoryTreeWidth)
+        directoryTreeWidthConstraint?.constant = width
+
+        let isDocked = settings.isDirectoryTreeDocked
+        let reserveDockedSidebar = shouldShow && isDocked
+        let chromeVisible = !titleBarView.isHidden
+
+        if isDocked {
+            directoryTreeLeadingConstraint?.constant = 0
+            directoryTreeTopConstraint?.constant = (isFolderBrowserMode || chromeVisible) ? Self.titleBarHeight : 0
+            directoryTreeBottomConstraint?.constant = (isFolderBrowserMode || chromeVisible) ? -Self.bottomBarHeight : 0
+        } else {
+            directoryTreeLeadingConstraint?.constant = 16
+            directoryTreeTopConstraint?.constant = (isFolderBrowserMode || chromeVisible) ? (Self.titleBarHeight + 16) : 16
+            directoryTreeBottomConstraint?.constant = (isFolderBrowserMode || chromeVisible) ? -(Self.bottomBarHeight + 16) : -16
+        }
+
+        canvasLeadingConstraint?.constant = reserveDockedSidebar ? width : 0
+        folderBrowserLeadingConstraint?.constant = reserveDockedSidebar ? width : 0
+
+        let floatingArrowOffset: CGFloat = (shouldShow && !isDocked && !isFolderBrowserMode) ? (width + 16) : 0
+        pageNavigationOverlayView.setLeadingControlOffset(floatingArrowOffset)
+        rootView.layoutSubtreeIfNeeded()
+    }
+
+    func syncDirectoryTreeForViewer(url: URL, revealInTree: Bool = true) {
+        directoryTreeViewModel.syncForViewerImage(
+            url,
+            shouldLoad: settings.showsDirectoryTree,
+            revealInTree: revealInTree
+        )
+        updateDirectoryTreeLayout()
+    }
+
+    func syncDirectoryTreeForFolderBrowser(url: URL, revealInTree: Bool = true) {
+        directoryTreeViewModel.syncForFolderBrowser(
+            url,
+            shouldLoad: settings.showsDirectoryTree,
+            revealInTree: revealInTree
+        )
+        updateDirectoryTreeLayout()
+    }
+
+    func refreshDirectoryTreeDirectories(_ directoryURLs: Set<URL>) {
+        guard !directoryURLs.isEmpty else { return }
+        directoryTreeViewModel.refreshOrInvalidateDirectories(
+            directoryURLs,
+            isVisible: settings.showsDirectoryTree && !directoryTreeView.isHidden
+        )
+    }
+
+    func handleDirectoryTreeDirectoryClicked(_ folderURL: URL) {
+        if isFolderBrowserMode {
+            openFolderFromDirectoryTree(folderURL)
+        } else {
+            directoryTreeViewModel.toggleExpanded(folderURL)
+        }
+    }
+
+    func openFolderFromDirectoryTree(_ folderURL: URL) {
+        let normalizedFolder = folderURL.standardizedFileURL
+        if isFolderBrowserMode,
+           folderBrowserViewModel.session?.folderURL.standardizedFileURL == normalizedFolder {
+            syncDirectoryTreeForFolderBrowser(url: normalizedFolder, revealInTree: false)
+            return
+        }
+        openFolder(url: normalizedFolder)
+    }
+
+    func openImageFromDirectoryTree(_ item: ImageItem) {
+        let targetPath = DirectoryTreeScanner.canonicalPath(for: item.url)
+        if !isFolderBrowserMode,
+           let matchedItem = viewModel.navigationState?.items.first(where: {
+               DirectoryTreeScanner.canonicalPath(for: $0.url) == targetPath
+           }) {
+            selectImage(matchedItem)
+            return
+        }
+        open(url: item.url)
+    }
+
+    private func clampedDirectoryTreeWidthForCurrentWindow(_ width: CGFloat) -> CGFloat {
+        let baseClamped = AppSettings.clampedDirectoryTreeWidth(width)
+        let availableWidth = rootView.bounds.width
+        guard availableWidth > 0 else { return baseClamped }
+        let windowBoundMax = max(
+            AppSettings.minimumDirectoryTreeWidth,
+            min(AppSettings.maximumDirectoryTreeWidth, floor(availableWidth * 0.45))
+        )
+        return min(max(baseClamped, AppSettings.minimumDirectoryTreeWidth), windowBoundMax)
+    }
+
     func revealFilmstripOverlay() {
         guard filmstripIsEligible(pointerIsActive: true) else {
             hideFilmstripOverlay(immediately: true)
@@ -297,6 +434,7 @@ extension MainWindowController {
                 window.standardWindowButton(buttonType)?.isHidden = !showStandardButtons
             }
         }
+        updateDirectoryTreeLayout()
     }
 
     func announceLoadedImageIfNeeded(hasImage: Bool, loadPhase: ImageLoadPhase) {

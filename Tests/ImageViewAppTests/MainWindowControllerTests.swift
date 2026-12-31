@@ -2659,6 +2659,221 @@ final class MainWindowControllerTests: XCTestCase {
         XCTAssertEqual(closeCount, 1)
     }
 
+    func testNewEmptyWindowHidesPreviouslyEnabledDirectoryTreeAndBottomButton() {
+        let settings = AppSettings(defaults: makeIsolatedDefaults())
+        settings.showsDirectoryTree = true
+
+        let controller = MainWindowController(settings: settings)
+
+        XCTAssertFalse(controller.isDirectoryTreeVisibleForTesting)
+        XCTAssertTrue(controller.bottomTreeButtonForTesting.isHidden)
+        let item = NSMenuItem(
+            title: "Show Directory Tree",
+            action: #selector(MainWindowController.toggleDirectoryTree(_:)),
+            keyEquivalent: ""
+        )
+        XCTAssertFalse(controller.validateMenuItem(item))
+    }
+
+    func testDirectoryTreeSupportsFloatingDockedCoexistenceWidthResizeAndSubfolderNavigation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let subfolder = root.appendingPathComponent("Album", isDirectory: true)
+        try FileManager.default.createDirectory(at: subfolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let rootImage = root.appendingPathComponent("01.png")
+        let subImage = subfolder.appendingPathComponent("02.png")
+        try writeTestPNG(to: rootImage)
+        try writeTestPNG(to: subImage)
+
+        let settings = AppSettings(defaults: makeIsolatedDefaults())
+        let controller = MainWindowController(settings: settings)
+        controller.open(url: rootImage)
+        for _ in 0..<100 where !controller.hasLoadedImageForTesting {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        // Bottom tree button is visible once an image is opened; tree starts closed.
+        XCTAssertFalse(controller.bottomTreeButtonForTesting.isHidden)
+        XCTAssertFalse(controller.isDirectoryTreeVisibleForTesting)
+
+        // Open both directory tree (left) and inspector (right) simultaneously.
+        settings.showsInspector = true
+        controller.toggleDirectoryTree(nil)
+        await controller.directoryTreeViewModelForTesting.waitForAllLoadsForTesting()
+        try await Task.sleep(for: .milliseconds(20))
+
+        XCTAssertTrue(controller.isDirectoryTreeVisibleForTesting)
+        XCTAssertTrue(controller.isInspectorVisibleForTesting)
+        XCTAssertFalse(controller.isDirectoryTreeDockedForTesting)
+        XCTAssertEqual(controller.canvasLeadingInsetForTesting, 0)
+
+        // Floating tree renders rows: Album folder first, then 01.png highlighted.
+        XCTAssertEqual(controller.directoryTreeViewForTesting.testingRowCount, 2)
+        XCTAssertTrue(controller.directoryTreeViewForTesting.testingRows[1].isHighlighted)
+
+        // Dock directory tree and resize width; canvas squeezes by the persisted width.
+        controller.directoryTreeViewForTesting.testingPerformToggleDock()
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertTrue(settings.isDirectoryTreeDocked)
+        XCTAssertEqual(controller.canvasLeadingInsetForTesting, AppSettings.defaultDirectoryTreeWidth)
+
+        controller.commitDirectoryTreeWidth(300)
+        XCTAssertEqual(settings.directoryTreeWidth, 300)
+        XCTAssertEqual(controller.directoryTreeWidthForTesting, 300)
+        XCTAssertEqual(controller.canvasLeadingInsetForTesting, 300)
+
+        // Clicking a folder in viewer mode expands it without switching to folder browser.
+        controller.directoryTreeViewForTesting.testingClickRow(at: 0)
+        await controller.directoryTreeViewModelForTesting.waitForAllLoadsForTesting()
+        XCTAssertFalse(controller.isFolderBrowserVisibleForTesting)
+        XCTAssertEqual(controller.directoryTreeViewForTesting.testingRowCount, 3)
+
+        // Clicking an image in the subfolder opens it while keeping tree root unchanged.
+        controller.directoryTreeViewForTesting.testingClickRow(at: 1)
+        for _ in 0..<100 where controller.viewerNavigationURLForTesting != subImage.standardizedFileURL {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        await controller.directoryTreeViewModelForTesting.waitForAllLoadsForTesting()
+        XCTAssertEqual(
+            controller.directoryTreeViewModelForTesting.rootURL.map(DirectoryTreeScanner.canonicalPath(for:)),
+            DirectoryTreeScanner.canonicalPath(for: root)
+        )
+        XCTAssertTrue(controller.directoryTreeViewForTesting.testingRows[1].isHighlighted)
+
+        // Context menus expose folder and image commands.
+        let folderMenu = try XCTUnwrap(controller.directoryTreeViewForTesting.testingContextMenu(at: 0))
+        XCTAssertTrue(folderMenu.items.contains { $0.title == AppStrings.text("directoryTree.contextMenu.browseFolder") })
+        XCTAssertTrue(folderMenu.items.contains { $0.title == AppStrings.text("directoryTree.contextMenu.setAsRoot") })
+        let imageMenu = try XCTUnwrap(controller.directoryTreeViewForTesting.testingContextMenu(at: 1))
+        XCTAssertTrue(imageMenu.items.contains { $0.title == AppStrings.text("viewer.contextMenu.showImage") })
+        XCTAssertTrue(imageMenu.items.contains { $0.title == AppStrings.text("menu.file.moveToTrash") })
+    }
+
+    func testDirectoryTreeWorksInFolderBrowserModeAndSwitchesGridOnFolderClick() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let childFolder = root.appendingPathComponent("Subfolder", isDirectory: true)
+        try FileManager.default.createDirectory(at: childFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let rootImage = root.appendingPathComponent("root.png")
+        let childImage = childFolder.appendingPathComponent("child.png")
+        try writeTestPNG(to: rootImage)
+        try writeTestPNG(to: childImage)
+
+        let settings = AppSettings(defaults: makeIsolatedDefaults())
+        settings.showsDirectoryTree = true
+        settings.isDirectoryTreeDocked = true
+        let controller = MainWindowController(settings: settings)
+
+        controller.openFolder(url: root)
+        for _ in 0..<100 where controller.folderBrowserViewModel.isLoading {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        await controller.directoryTreeViewModelForTesting.waitForAllLoadsForTesting()
+
+        XCTAssertTrue(controller.isFolderBrowserVisibleForTesting)
+        XCTAssertTrue(controller.isDirectoryTreeVisibleForTesting)
+        XCTAssertFalse(controller.bottomTreeButtonForTesting.isHidden)
+        XCTAssertEqual(controller.folderBrowserLeadingInsetForTesting, AppSettings.defaultDirectoryTreeWidth)
+
+        // Menu item stays enabled in folder browser mode.
+        let menuItem = NSMenuItem(
+            title: "Show Directory Tree",
+            action: #selector(MainWindowController.toggleDirectoryTree(_:)),
+            keyEquivalent: ""
+        )
+        XCTAssertTrue(controller.validateMenuItem(menuItem))
+        XCTAssertEqual(menuItem.state, .on)
+
+        // Clicking subfolder row in folder browser mode switches the grid to childFolder while keeping root.
+        controller.directoryTreeViewForTesting.testingClickRow(at: 0)
+        for _ in 0..<100 where controller.folderBrowserViewModel.session?.folderURL.standardizedFileURL != childFolder.standardizedFileURL {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        await controller.directoryTreeViewModelForTesting.waitForAllLoadsForTesting()
+
+        XCTAssertEqual(
+            controller.folderBrowserViewModel.session?.folderURL.standardizedFileURL,
+            childFolder.standardizedFileURL
+        )
+        XCTAssertEqual(
+            controller.directoryTreeViewModelForTesting.rootURL.map(DirectoryTreeScanner.canonicalPath(for:)),
+            DirectoryTreeScanner.canonicalPath(for: root)
+        )
+        XCTAssertTrue(controller.directoryTreeViewForTesting.testingRows[0].isHighlighted)
+    }
+
+    func testDirectoryTreeRefreshesAfterControlDTrashAndControlZRestore() async throws {
+        let sandbox = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = sandbox.appendingPathComponent("photos", isDirectory: true)
+        let fakeTrash = sandbox.appendingPathComponent("trash", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: fakeTrash, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+
+        let first = root.appendingPathComponent("a.png")
+        let second = root.appendingPathComponent("b.png")
+        try writeTestPNG(to: first)
+        try writeTestPNG(to: second)
+
+        let viewerViewModel = ViewerViewModel(
+            moveToTrashAtURL: { url in
+                let destination = fakeTrash.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
+                try FileManager.default.moveItem(at: url, to: destination)
+                return destination
+            },
+            restoreFromTrashAtURL: { trashedURL, originalURL in
+                try FileManager.default.moveItem(at: trashedURL, to: originalURL)
+            }
+        )
+        let settings = AppSettings(defaults: makeIsolatedDefaults())
+        settings.showsDirectoryTree = true
+        let controller = MainWindowController(settings: settings, viewModel: viewerViewModel)
+        controller.open(url: first)
+        for _ in 0..<100 where controller.viewerNavigationURLsForTesting.count < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        await controller.directoryTreeViewModelForTesting.waitForAllLoadsForTesting()
+        XCTAssertEqual(controller.directoryTreeViewForTesting.testingRowCount, 2)
+
+        let controlD = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [.control],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: "d",
+            charactersIgnoringModifiers: "d",
+            isARepeat: false,
+            keyCode: 2
+        ))
+        XCTAssertTrue(controller.handleKeyDownForTesting(controlD))
+        for _ in 0..<100 where controller.directoryTreeViewForTesting.testingRowCount != 1 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(controller.directoryTreeViewForTesting.testingRowCount, 1)
+
+        let controlZ = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [.control],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: "z",
+            charactersIgnoringModifiers: "z",
+            isARepeat: false,
+            keyCode: 6
+        ))
+        XCTAssertTrue(controller.handleKeyDownForTesting(controlZ))
+        for _ in 0..<100 where controller.directoryTreeViewForTesting.testingRowCount != 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(controller.directoryTreeViewForTesting.testingRowCount, 2)
+    }
+
     private func writeTestPNG(to url: URL) throws {
         let representation = NSBitmapImageRep(
             bitmapDataPlanes: nil,

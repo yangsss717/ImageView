@@ -176,6 +176,111 @@ extension MainWindowController {
         }
     }
 
+    func renameDirectoryTreeImage(_ item: ImageItem) {
+        let itemPath = DirectoryTreeScanner.canonicalPath(for: item.url)
+        let currentViewerPath = viewModel.navigationState?.currentItem.map {
+            DirectoryTreeScanner.canonicalPath(for: $0.url)
+        }
+        if !isFolderBrowserMode, currentViewerPath == itemPath {
+            renameCurrentImage(nil)
+            return
+        }
+
+        let alert = NSAlert()
+        alert.messageText = AppStrings.text("directoryTree.rename.title")
+        alert.informativeText = AppStrings.text("directoryTree.rename.message")
+        let textField = NSTextField(string: item.url.deletingPathExtension().lastPathComponent)
+        textField.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        alert.accessoryView = textField
+        alert.addButton(withTitle: AppStrings.text("folderBrowser.button.rename"))
+        alert.addButton(withTitle: AppStrings.text("crop.button.cancel"))
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let newBaseName = textField.stringValue
+        let performRename = { [weak self] in
+            guard let self else { return }
+            do {
+                let newURL = try FileActions().rename(item.url, to: newBaseName)
+                self.applyFolderItemURLMutation(.renamed([item.url: newURL]))
+                if let sessionFolder = self.folderBrowserViewModel.session?.folderURL,
+                   DirectoryTreeScanner.canonicalPath(for: sessionFolder) == DirectoryTreeScanner.canonicalPath(for: item.url.deletingLastPathComponent()) {
+                    Task { [weak self] in
+                        await self?.folderBrowserViewModel.openFolder(sessionFolder)
+                    }
+                }
+                self.refreshDirectoryTreeDirectories(Set([
+                    item.url.deletingLastPathComponent(),
+                    newURL.deletingLastPathComponent()
+                ]))
+            } catch {
+                NSSound.beep()
+            }
+        }
+
+        if currentViewerPath == itemPath {
+            confirmUnsavedEditsIfNeeded(for: .renaming, perform: performRename)
+        } else {
+            performRename()
+        }
+    }
+
+    func trashDirectoryTreeImage(_ item: ImageItem) {
+        let itemPath = DirectoryTreeScanner.canonicalPath(for: item.url)
+        let currentViewerPath = viewModel.navigationState?.currentItem.map {
+            DirectoryTreeScanner.canonicalPath(for: $0.url)
+        }
+        if !isFolderBrowserMode, currentViewerPath == itemPath {
+            moveCurrentImageToTrash(nil)
+            return
+        }
+
+        if settings.confirmsDelete {
+            let alert = NSAlert()
+            alert.messageText = AppStrings.text("viewer.confirmTrash.title")
+            alert.informativeText = String(
+                format: AppStrings.text("viewer.confirmTrash.message"),
+                item.url.lastPathComponent
+            )
+            alert.addButton(withTitle: AppStrings.text("viewer.confirmTrash.button"))
+            alert.addButton(withTitle: AppStrings.text("viewer.confirmTrash.cancel"))
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+
+        let performTrash = { [weak self] in
+            guard let self else { return }
+            var urlsToTrash = [item.url]
+            if let pairedRawURL = item.pairedRawURL,
+               pairedRawURL.standardizedFileURL != item.url.standardizedFileURL {
+                urlsToTrash.append(pairedRawURL)
+            }
+            let fileActions = FileActions()
+            var removedURLs: Set<URL> = []
+            for url in urlsToTrash {
+                if (try? fileActions.moveToTrash(url)) != nil {
+                    removedURLs.insert(url.standardizedFileURL)
+                }
+            }
+            guard !removedURLs.isEmpty else {
+                NSSound.beep()
+                return
+            }
+            self.applyFolderItemURLMutation(.removed(removedURLs))
+            if let sessionFolder = self.folderBrowserViewModel.session?.folderURL,
+               DirectoryTreeScanner.canonicalPath(for: sessionFolder) == DirectoryTreeScanner.canonicalPath(for: item.url.deletingLastPathComponent()) {
+                Task { [weak self] in
+                    await self?.folderBrowserViewModel.openFolder(sessionFolder)
+                }
+            }
+            self.refreshDirectoryTreeDirectories(Set(removedURLs.map { $0.deletingLastPathComponent() }))
+        }
+
+        if currentViewerPath == itemPath {
+            confirmUnsavedEditsIfNeeded(for: .movingToTrash, perform: performTrash)
+        } else {
+            performTrash()
+        }
+    }
+
     func performWithCurrentItem(_ item: ImageItem, action: @escaping () -> Void) {
         if viewModel.navigationState?.currentItem?.id == item.id {
             action()

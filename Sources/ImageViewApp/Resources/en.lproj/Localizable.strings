@@ -70,6 +70,7 @@
 "menu.view.showFilmstrip" = "Show Filmstrip";
 "menu.view.continuousReading" = "Continuous Reading";
 "menu.view.showInfo" = "Show Info";
+"menu.view.showDirectoryTree" = "Show Directory Tree";
 "menu.view.appearance" = "Appearance";
 "menu.view.appearance.system" = "System";
 "menu.view.appearance.light" = "Light";
@@ -243,6 +244,19 @@
 "inspector.focalLength" = "Focal Length";
 "inspector.noImage" = "No image";
 "inspector.unknown" = "Unknown";
+"directoryTree.title" = "Directory Tree";
+"directoryTree.parentFolder" = "Parent Folder";
+"directoryTree.refresh" = "Refresh Directory Tree";
+"directoryTree.dock" = "Dock Sidebar";
+"directoryTree.undock" = "Show as Overlay";
+"directoryTree.close" = "Close Directory Tree";
+"directoryTree.expand" = "Expand Folder";
+"directoryTree.collapse" = "Collapse Folder";
+"directoryTree.emptyFolder" = "No images";
+"directoryTree.contextMenu.browseFolder" = "Browse in Grid";
+"directoryTree.contextMenu.setAsRoot" = "Set as Root Folder";
+"directoryTree.rename.title" = "Rename";
+"directoryTree.rename.message" = "Enter a new filename (without extension).";
 "viewer.confirmTrash.title" = "Move to Trash?";
 "viewer.confirmTrash.message" = "This will move \"%@\" to the Trash.";
 "viewer.confirmTrash.button" = "Move to Trash";
@@ -263,7 +277,7 @@
 "help.message" = "Open an image, use the View menu to browse and zoom, and use the Image menu to edit or save changes.";
 "help.searchPlaceholder" = "Search shortcuts and gestures";
 "help.noResults" = "No matching help topics";
-"help.content" = "Open Image — Command-O\nBrowse Folder — Shift-Command-O\nPrevious / Next — ← / → or mouse wheel\nFit / Last Zoom — Space or double-click\nActual Size 100% — Command-0\nFit to Window — Command-9\nZoom — pinch or Control + scroll\nPan when zoomed — two-finger scroll, mouse wheel, or drag\nShow Info — Option-Command-I\nShow Filmstrip — Option-Command-F\nCrop — Command-K\nUndo Edit — Command-Z\nRedo Edit — Shift-Command-Z\nRotate Clockwise / Counterclockwise — Command-] / Command-[\nShow in Finder — Option-Command-R\nMove to Trash — Control-D, Delete, or Command-Delete\nRestore from Trash — Control-Z\nClose Window / Quit — Esc or Command-W";
+"help.content" = "Open Image — Command-O\nBrowse Folder — Shift-Command-O\nPrevious / Next — ← / → or mouse wheel\nFit / Last Zoom — Space or double-click\nActual Size 100% — Command-0\nFit to Window — Command-9\nZoom — pinch or Control + scroll\nPan when zoomed — two-finger scroll, mouse wheel, or drag\nShow Info — Option-Command-I\nShow Directory Tree — Option-Command-T\nShow Filmstrip — Option-Command-F\nCrop — Command-K\nUndo Edit — Command-Z\nRedo Edit — Shift-Command-Z\nRotate Clockwise / Counterclockwise — Command-] / Command-[\nShow in Finder — Option-Command-R\nMove to Trash — Control-D, Delete, or Command-Delete\nRestore from Trash — Control-Z\nClose Window / Quit — Esc or Command-W";
 "common.ok" = "OK";
 "editing.history.limitReached" = "Edit history is limited to 20 steps. Save or discard edits to continue.";
 "editing.history.rebuildFailed" = "Could not restore edit history";
